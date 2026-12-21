@@ -277,11 +277,11 @@ export default class GameScene extends Phaser.Scene {
     el('flaskA').classList.toggle('cooling', p.cooldownA > 0);
     el('flaskB').classList.toggle('cooling', p.cooldownB > 0);
 
-    // Hints follow actions and stop for good after the first chain.
+    // Hints follow actions and stop for good once a real chain (2+) has happened.
     const slime = s.patches.filter((q) => q.element === 'slime');
     const linked = slime.some((a, i) => slime.slice(i + 1).some((b) => touching(a, b)));
     let hint = '';
-    if (!s.chainsTriggered && !s.outcome) {
+    if (s.bestChain < 2 && !s.outcome) {
       if (linked) hint = '⚡ Spark the goo! Right button or E';
       else if (!this.threwSlime) hint = 'Hold left button to throw goo. WASD to move.';
       else if (s.tick > 8 * TPS) hint = 'Make two puddles touch.';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOMB, FLOOR, PATCH, PLAYER, ROUND_TICKS, sec } from '../src/sim/constants';
+import { BOLT, BOMB, FLOOR, PATCH, PLAYER, ROUND_TICKS, sec } from '../src/sim/constants';
 import { addEnemy, aimPoint, createState, impact, step, totalScore } from '../src/sim/sim';
 import type { GameEvent, Input, State } from '../src/sim/types';
 
@@ -108,6 +108,27 @@ describe('Conductor', () => {
     expect(s.chainsTriggered).toBe(0);
   });
 
+  it('damages on the bolt burst radius, not the patch radius', () => {
+    const s = room();
+    const edge = addEnemy(s, 100 + BOLT.hit + 6, 100, 1000); // 15 px: still hit
+    const beyond = addEnemy(s, 100 + BOLT.hit + 7, 100, 1000); // 16 px: misses
+    impact(s, 'lightning', 100, 100);
+    expect(1000 - edge.hp).toBe(BOLT.damage);
+    expect(beyond.hp).toBe(1000);
+    // The landed puddle keeps its full patch radius either way.
+    expect(s.patches).toHaveLength(1);
+    expect(s.patches[0].r).toBe(BOLT.radius);
+  });
+
+  it('keeps the bomb blast radius', () => {
+    const s = room();
+    const edge = addEnemy(s, 100 + BOMB.radius + 6, 100, 1000); // 26 px: still hit
+    const beyond = addEnemy(s, 100 + BOMB.radius + 7, 100, 1000); // 27 px: misses
+    impact(s, 'slime', 100, 100);
+    expect(1000 - edge.hp).toBe(BOMB.damage);
+    expect(beyond.hp).toBe(1000);
+  });
+
   it('keeps at most 40 live patches, evicting the oldest', () => {
     const s = room();
     for (let i = 0; i < 45; i++) impact(s, 'slime', 20 + i * 9, 100);
@@ -196,6 +217,28 @@ describe('round', () => {
     expect(s.patches).toHaveLength(2);
     impact(s, 'lightning', s.patches[0].x, s.patches[0].y);
     expect(s.bestChain).toBe(2);
+  });
+
+  it('still supplies the fixture after only one-puddle pops', () => {
+    const s = createState(3);
+    s.player.invuln = 1e9;
+    run(s, sec(10));
+    impact(s, 'slime', s.player.x + 26, s.player.y);
+    impact(s, 'lightning', s.player.x + 26, s.player.y);
+    expect(s.bestChain).toBe(1); // a pop, but not a chain: hints and the pipe stay
+    run(s, sec(25) - sec(10));
+    expect(s.patches).toHaveLength(2);
+  });
+
+  it('skips the fixture once a real chain has happened', () => {
+    const s = createState(3);
+    s.player.invuln = 1e9;
+    run(s, sec(10));
+    row(s, [s.player.x + 26, s.player.x + 62], s.player.y);
+    impact(s, 'lightning', s.player.x + 26, s.player.y);
+    expect(s.bestChain).toBe(2);
+    run(s, sec(25) - sec(10));
+    expect(s.patches).toHaveLength(0);
   });
 
   it('passes at 90 s with a heart bonus', () => {

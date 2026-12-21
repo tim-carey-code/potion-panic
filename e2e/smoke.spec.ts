@@ -69,3 +69,54 @@ test('play, chain, pause, die, retry', async ({ page }) => {
   expect(fresh.seed).not.toBe(1234);
   expect(errors).toEqual([]);
 });
+
+test('a single pop keeps the tutorial, and Space cannot skip the results', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/?seed=1234');
+  await page.waitForFunction(() => (window as any).game?.scene.getScene('play')?.state?.tick > 5);
+
+  // One throw, one pop: bestChain 1, so the hints must not stop for good.
+  await move(page, 274, 150);
+  await page.mouse.down();
+  await page.mouse.up();
+  await ticks(page, 30);
+  await move(page, 274, 150);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.up({ button: 'right' });
+  await ticks(page, 30);
+  expect((await state(page)).bestChain).toBe(1);
+  await ticks(page, 30);
+  await page.waitForFunction(() => (window as any).game.scene.getScene('play').state.tick > 8 * 60);
+  await expect(page.locator('#hint')).toContainText('Make two puddles touch');
+
+  // Drop to one heart and step onto a Gloop.
+  await page.waitForFunction(
+    () => (window as any).game.scene.getScene('play').state.enemies.length > 0, null, { timeout: 15_000 });
+  await page.evaluate(() => {
+    const s = (window as any).game.scene.getScene('play').state;
+    s.player.hearts = 1;
+  });
+  await page.waitForFunction(() => {
+    const s = (window as any).game.scene.getScene('play').state;
+    if (s.enemies.length) { s.player.x = s.enemies[0].x; s.player.y = s.enemies[0].y; s.player.invuln = 0; }
+    return s.outcome === 'hearts';
+  }, null, { timeout: 30_000 });
+  await page.waitForTimeout(800); // the 600 ms freeze plus the results menu
+  await expect(page.getByRole('heading', { name: 'Out of hearts' })).toBeVisible();
+
+  // A fresh Space tap over the focused Retry button must not click it.
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(200);
+  await expect(page.getByRole('heading', { name: 'Out of hearts' })).toBeVisible();
+  // A held Space released over the button must not click it either.
+  await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
+  await page.waitForTimeout(200);
+  await expect(page.getByRole('heading', { name: 'Out of hearts' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await ticks(page, 1);
+  expect((await state(page)).player.hearts).toBe(5);
+  expect(errors).toEqual([]);
+});

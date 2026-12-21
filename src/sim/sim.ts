@@ -64,9 +64,11 @@ export function impact(
   s: State, element: Element, x: number, y: number, events: GameEvent[] = [],
 ): GameEvent[] {
   const spec = element === 'slime' ? BOMB : BOLT;
+  // A bolt damages on its 9 px burst radius, not its larger 12 px patch radius.
+  const hitRadius = element === 'slime' ? spec.radius : BOLT.hit;
   events.push({ type: 'impact', element, x, y, r: spec.radius });
   for (const e of s.enemies) {
-    if (Math.hypot(e.x - x, e.y - y) <= spec.radius + GLOOP.radius) damageEnemy(s, e, spec.damage, events);
+    if (Math.hypot(e.x - x, e.y - y) <= hitRadius + GLOOP.radius) damageEnemy(s, e, spec.damage, events);
   }
   s.enemies = s.enemies.filter((e) => e.hp > 0);
 
@@ -295,7 +297,7 @@ function spawn(s: State, events: GameEvent[]) {
   if (s.tick === sec(8)) warnGroup(s, 1);
   if (s.tick === sec(25)) {
     warnGroup(s, 3);
-    if (s.chainsTriggered === 0) leakyPipe(s, events);
+    if (s.bestChain < 2) leakyPipe(s, events);
   }
   if (s.tick < sec(30)) return;
 
