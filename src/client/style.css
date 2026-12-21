@@ -1,0 +1,25 @@
+html, body { margin: 0; height: 100%; background: #201b38; color: #fff0cf; font-family: ui-monospace, monospace; }
+body { display: grid; place-items: center; }
+#stage { position: relative; width: min(100vw, 100vh * 16 / 9); aspect-ratio: 16 / 9; container-type: inline-size; user-select: none; touch-action: none; }
+#game, #game canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+#game canvas { cursor: crosshair; }
+#hud, #hint, #chain { position: absolute; pointer-events: none; }
+#hud { inset: 0 0 auto; height: 11.1%; display: flex; align-items: center; gap: 2cqw; padding: 0 2cqw; box-sizing: border-box; font-size: 1.9cqw; }
+#hearts { color: #ff6942; letter-spacing: 0.3cqw; font-size: 2.6cqw; }
+#timer { position: absolute; left: 50%; transform: translateX(-50%); font-size: 3cqw; }
+#score { margin-left: auto; }
+#flasks { display: flex; gap: 1cqw; font-size: 1.5cqw; }
+#flasks span { padding: 0.3cqw 0.7cqw; border: 0.2cqw solid; }
+#flaskA { color: #8ce84d; }
+#flaskB { color: #ffd84a; }
+#flasks .cooling { opacity: 0.4; }
+#hint { left: 50%; bottom: 8%; transform: translateX(-50%); white-space: nowrap; font-size: 2.2cqw; background: #201b38e0; padding: 0.5cqw 1.5cqw; }
+#hint:empty { display: none; }
+#chain { left: 0; font-weight: bold; font-size: 3.6cqw; color: #ffd84a; text-shadow: 0.3cqw 0.3cqw 0 #201b38; transform: translate(-50%, -120%); white-space: nowrap; }
+#menu { position: absolute; inset: 0; background: #201b38e8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.9cqw; font-size: 2cqw; text-align: center; }
+#menu[hidden] { display: none; }
+#menu h1 { margin: 0; font-size: 5cqw; color: #ffd84a; }
+#menu p { margin: 0; }
+#menu button { font: inherit; min-height: 44px; min-width: 44px; padding: 0.5cqw 2cqw; background: #7746b8; color: #fff0cf; border: 2px solid #fff0cf; cursor: pointer; }
+#menu button:focus-visible { outline: 3px solid #ffd84a; outline-offset: 2px; }
+#menu .row { display: flex; gap: 1cqw; }

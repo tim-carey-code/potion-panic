@@ -1,0 +1,291 @@
+import Phaser from 'phaser';
+import { BOMB, FLOOR, PATCH, PLAYER, ROUND_TICKS, TPS } from '../sim/constants';
+import { touching } from '../sim/reactions/patches';
+import { VENTS, aimPoint, createState, step, totalScore } from '../sim/sim';
+import type { GameEvent, Patch, State } from '../sim/types';
+import { makeTextures } from './art';
+import { createInput } from './input';
+
+const INK = 0x201b38, PURPLE = 0x7746b8, CREAM = 0xfff0cf, LIME = 0x8ce84d, BOLT = 0xffd84a, FIRE = 0xff6942;
+const STEP_MS = 1000 / TPS;
+
+const el = (id: string) => document.getElementById(id)!;
+const newSeed = () => (Math.random() * 1e9) >>> 0;
+
+export default class GameScene extends Phaser.Scene {
+  state!: State;
+  private controls!: ReturnType<typeof createInput>;
+  private floor!: Phaser.GameObjects.Graphics;
+  private top!: Phaser.GameObjects.Graphics;
+  private hero!: Phaser.GameObjects.Image;
+  private gloops = new Map<number, Phaser.GameObjects.Image>();
+  private effects: { x: number; y: number; r: number; color: number; life: number }[] = [];
+  private accumulator = 0;
+  private paused = false;
+  private menuDelay = 0;
+  private chainTimer = 0;
+  private threwSlime = false;
+
+  constructor() {
+    super('play');
+  }
+
+  create() {
+    makeTextures(this);
+    this.drawRoom();
+    this.floor = this.add.graphics().setDepth(1);
+    this.hero = this.add.image(0, 0, 'apprentice').setDepth(3);
+    this.top = this.add.graphics().setDepth(4);
+    this.controls = createInput(el('stage'), () => this.setPaused(!this.paused));
+    window.addEventListener('blur', () => this.setPaused(true));
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.setPaused(true); });
+    const fromUrl = new URLSearchParams(location.search).get('seed');
+    this.restart(fromUrl === null ? newSeed() : Number(fromUrl) >>> 0);
+  }
+
+  restart(seed: number) {
+    this.state = createState(seed);
+    for (const sprite of this.gloops.values()) sprite.destroy();
+    this.gloops.clear();
+    this.effects = [];
+    this.accumulator = 0;
+    this.paused = false;
+    this.menuDelay = 0;
+    this.chainTimer = 0;
+    this.threwSlime = false;
+    this.controls.clear();
+    this.cameras.main.resetFX();
+    el('menu').hidden = true;
+    el('chain').textContent = '';
+    (document.activeElement as HTMLElement | null)?.blur();
+    this.render(0);
+  }
+
+  update(_time: number, delta: number) {
+    if (this.paused) return;
+    // At most five catch-up steps; anything longer is dropped, not simulated.
+    this.accumulator = Math.min(this.accumulator + delta, STEP_MS * 5);
+    while (this.accumulator >= STEP_MS) {
+      this.accumulator -= STEP_MS;
+      const events = step(this.state, this.controls.sample());
+      for (const event of events) this.react(event);
+    }
+    this.render(delta);
+    // Freeze for a moment on the final frame before the results card.
+    if (this.state.outcome && el('menu').hidden) {
+      this.menuDelay += delta;
+      if (this.menuDelay > 600) this.showResults();
+    }
+  }
+
+  setPaused(paused: boolean) {
+    if (this.state.outcome || paused === this.paused) return;
+    this.paused = paused;
+    this.controls.clear();
+    if (!paused) {
+      el('menu').hidden = true;
+      (document.activeElement as HTMLElement | null)?.blur();
+      return;
+    }
+    this.showMenu('<h1>Paused</h1><p>WASD move · mouse aim · Space dash · Esc/P pause</p>', [
+      ['Resume', () => this.setPaused(false)],
+      ['Restart', () => this.restart(newSeed())],
+    ]);
+  }
+
+  private showMenu(html: string, actions: [string, () => void][]) {
+    const menu = el('menu');
+    menu.innerHTML = `${html}<div class="row"></div>`;
+    for (const [label, action] of actions) {
+      const button = document.createElement('button');
+      button.textContent = label;
+      button.onclick = action;
+      menu.querySelector('.row')!.append(button);
+    }
+    menu.hidden = false;
+    menu.querySelector('button')!.focus();
+  }
+
+  private showResults() {
+    const s = this.state;
+    const passed = s.outcome === 'passed';
+    const seconds = Math.floor(s.tick / TPS);
+    this.showMenu(
+      `<h1>${passed ? 'Passed' : 'Out of hearts'}</h1>
+       <p>${passed ? 'You survived the 90 seconds.' : `A Gloop bumped you at ${seconds} s.`}</p>
+       <p>Longest chain: <strong id="best">${s.bestChain}</strong> · Chains: ${s.chainsTriggered}</p>
+       <p>Kills ${s.score.kills} + chains ${s.score.chains} + hearts ${s.score.hearts} = ${totalScore(s)}</p>
+       <p>Seed ${s.seed}</p>`,
+      [['Retry', () => this.restart(newSeed())], ['Same seed', () => this.restart(s.seed)]],
+    );
+  }
+
+  private react(event: GameEvent) {
+    if (event.type === 'throw' && event.kind === 'bomb') this.threwSlime = true;
+    if (event.type === 'impact') {
+      this.effects.push({ x: event.x, y: event.y, r: event.r, color: event.element === 'slime' ? LIME : BOLT, life: 160 });
+    }
+    if (event.type === 'kill') this.effects.push({ x: event.x, y: event.y, r: 10, color: CREAM, life: 200 });
+    if (event.type === 'pop') {
+      this.effects.push({ x: event.x, y: event.y, r: 30, color: BOLT, life: 220 });
+      if (event.index === event.size - 1 && event.size > 1) {
+        const label = el('chain');
+        label.textContent = `${event.size}× CONDUCTOR!`;
+        label.style.left = `${Phaser.Math.Clamp(event.x, 90, 390) / 4.8}%`;
+        label.style.top = `${Math.max(event.y, 65) / 2.7}%`;
+        this.chainTimer = 1200;
+      }
+    }
+    if (event.type === 'hurt') this.cameras.main.flash(120, 255, 105, 66);
+  }
+
+  private drawRoom() {
+    const g = this.add.graphics().setDepth(0);
+    g.fillStyle(INK).fillRect(0, 0, 480, 270);
+    const { x1, y1, x2, y2 } = FLOOR;
+    for (let y = y1; y < y2; y += 16) {
+      for (let x = x1; x < x2; x += 16) {
+        g.fillStyle((x / 16 + y / 16) % 2 ? 0x2c2649 : 0x302a50).fillRect(x, y, 16, 16);
+      }
+    }
+    g.lineStyle(2, PURPLE).strokeRect(x1 - 1, y1 - 1, x2 - x1 + 2, y2 - y1 + 2);
+    for (const [x, y] of [[x1 - 8, y1], [x2 + 8, y1], [x1 - 8, y2], [x2 + 8, y2]]) {
+      g.fillStyle(PURPLE).fillCircle(x, y, 7).fillStyle(INK).fillCircle(x, y, 3);
+    }
+    g.lineStyle(1, PURPLE, 0.7);
+    for (const v of VENTS) g.strokeRect(v.x - 7, v.y - 5, 14, 10);
+  }
+
+  private drawPatches() {
+    const g = this.floor;
+    const { patches, tick } = this.state;
+    const fade = (p: Patch) => Math.min(1, (p.expires - tick) / PATCH.fade);
+    for (const p of patches) {
+      const k = fade(p);
+      const color = p.element === 'slime' ? LIME : BOLT;
+      const r = p.r * (0.6 + 0.4 * k);
+      g.fillStyle(color, 0.28 * k).fillCircle(p.x, p.y, r);
+      g.lineStyle(1, color, 0.8 * k).strokeCircle(p.x, p.y, r);
+      g.lineStyle(1, color, k);
+      if (p.element === 'slime') {
+        g.strokeCircle(p.x - 6, p.y + 3, 3).strokeCircle(p.x + 5, p.y + 5, 2).strokeCircle(p.x + 2, p.y - 6, 4);
+      } else {
+        g.lineBetween(p.x - 5, p.y - 6, p.x + 3, p.y - 2).lineBetween(p.x + 3, p.y - 2, p.x - 3, p.y + 2)
+          .lineBetween(p.x - 3, p.y + 2, p.x + 5, p.y + 6);
+      }
+    }
+    // Bright seams between linked neighbours of the same element.
+    for (let i = 0; i < patches.length; i++) {
+      for (let j = i + 1; j < patches.length; j++) {
+        const a = patches[i], b = patches[j];
+        if (a.element !== b.element || !touching(a, b)) continue;
+        const k = Math.min(fade(a), fade(b));
+        g.lineStyle(5 * k, INK, k).lineBetween(a.x, a.y, b.x, b.y);
+        g.lineStyle(3 * k, BOLT, k).lineBetween(a.x, a.y, b.x, b.y);
+        g.fillStyle(CREAM, k).fillCircle(a.x, a.y, 2).fillCircle(b.x, b.y, 2);
+      }
+    }
+  }
+
+  private render(delta: number) {
+    const s = this.state;
+    const p = s.player;
+    this.floor.clear();
+    this.top.clear();
+    this.drawPatches();
+
+    for (const v of s.vents) {
+      if (Math.floor(v.ticks / 6) % 2) this.floor.fillStyle(FIRE, 0.8).fillRect(v.x - 7, v.y - 5, 14, 10);
+      this.floor.lineStyle(1, CREAM).strokeRect(v.x - 8, v.y - 6, 16, 12);
+    }
+
+    const alive = new Set<number>();
+    for (const e of s.enemies) {
+      alive.add(e.id);
+      let sprite = this.gloops.get(e.id);
+      if (!sprite) {
+        sprite = this.add.image(e.x, e.y, 'gloop').setDepth(2);
+        this.gloops.set(e.id, sprite);
+      }
+      const squash = Math.sin((s.tick + e.id * 7) / 7) * 0.12;
+      sprite.setPosition(Math.round(e.x), Math.round(e.y)).setScale(1 + squash, 1 - squash);
+    }
+    for (const [id, sprite] of this.gloops) {
+      if (alive.has(id)) continue;
+      sprite.destroy();
+      this.gloops.delete(id);
+    }
+
+    // Landing circle: dotted, at the point the throw will actually reach.
+    const aim = aimPoint(p, this.controls.aim.x, this.controls.aim.y);
+    for (let i = 0; i < 16; i += 2) {
+      const a = (i / 16) * Math.PI * 2;
+      this.floor.lineStyle(1, CREAM, 0.8).beginPath().arc(aim.x, aim.y, BOMB.radius, a, a + 0.3).strokePath();
+    }
+
+    for (const shot of s.shots) {
+      if (shot.kind === 'bomb') {
+        const lift = Math.sin((shot.age / BOMB.flight) * Math.PI) * 22;
+        this.top.fillStyle(INK, 0.5).fillCircle(shot.x, shot.y, 3);
+        this.top.fillStyle(INK).fillCircle(shot.x, shot.y - lift, 5).fillStyle(LIME).fillCircle(shot.x, shot.y - lift, 4);
+      } else {
+        const angle = Math.atan2(shot.toY - shot.fromY, shot.toX - shot.fromX);
+        this.top.lineStyle(3, BOLT).lineBetween(shot.x, shot.y, shot.x - Math.cos(angle) * 9, shot.y - Math.sin(angle) * 9);
+        this.top.fillStyle(CREAM).fillCircle(shot.x, shot.y, 2);
+      }
+    }
+
+    // The spark visibly travels along the seam between scheduled pops.
+    for (const chain of s.chains) {
+      const from = chain.pops[chain.next - 1], to = chain.pops[chain.next];
+      if (!from || !to) continue;
+      const t = 1 - Math.max(0, chain.nextTick - s.tick) / 3;
+      this.top.lineStyle(2, BOLT);
+      for (let i = chain.next; i < chain.pops.length; i++) {
+        this.top.lineBetween(chain.pops[i - 1].x, chain.pops[i - 1].y, chain.pops[i].x, chain.pops[i].y);
+      }
+      this.top.fillStyle(CREAM).fillCircle(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, 4);
+    }
+
+    this.effects = this.effects.filter((fx) => (fx.life -= delta) > 0);
+    for (const fx of this.effects) {
+      const k = fx.life / 220;
+      this.top.lineStyle(2, fx.color, k).strokeCircle(fx.x, fx.y, fx.r * (1.1 - k * 0.5));
+    }
+
+    const blink = p.invuln > 0 && Math.floor(p.invuln / 5) % 2 === 0;
+    this.hero.setPosition(Math.round(p.x), Math.round(p.y) - 3)
+      .setAlpha(blink ? 0.35 : 1)
+      .setFlipX(p.faceX < 0)
+      .setAngle(p.dashLeft > 0 ? 18 * Math.sign(p.faceX || 1) : 0);
+    this.floor.lineStyle(1, CREAM, 0.6).strokeCircle(p.x, p.y, PLAYER.radius);
+
+    this.chainTimer = Math.max(0, this.chainTimer - delta);
+    if (!this.chainTimer) el('chain').textContent = '';
+    this.renderHud();
+  }
+
+  private renderHud() {
+    const s = this.state;
+    const p = s.player;
+    const text = (id: string, value: string) => { if (el(id).textContent !== value) el(id).textContent = value; };
+    const left = Math.ceil((ROUND_TICKS - s.tick) / TPS);
+    text('hearts', '♥'.repeat(Math.max(0, p.hearts)) + '♡'.repeat(PLAYER.hearts - Math.max(0, p.hearts)));
+    text('dash', p.dashCooldown ? `Dash ${(p.dashCooldown / TPS).toFixed(1)}` : 'Dash ready');
+    text('timer', `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
+    text('score', String(totalScore(s)));
+    el('flaskA').classList.toggle('cooling', p.cooldownA > 0);
+    el('flaskB').classList.toggle('cooling', p.cooldownB > 0);
+
+    // Hints follow actions and stop for good after the first chain.
+    const slime = s.patches.filter((q) => q.element === 'slime');
+    const linked = slime.some((a, i) => slime.slice(i + 1).some((b) => touching(a, b)));
+    let hint = '';
+    if (!s.chainsTriggered && !s.outcome) {
+      if (linked) hint = '⚡ Spark the goo! Right button or E';
+      else if (!this.threwSlime) hint = 'Hold left button to throw goo. WASD to move.';
+      else if (s.tick > 8 * TPS) hint = 'Make two puddles touch.';
+    }
+    text('hint', hint);
+  }
+}

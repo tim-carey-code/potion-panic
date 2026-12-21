@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Potion Panic</title>
+  <link rel="icon" href="data:," />
+</head>
+<body>
+  <main id="stage">
+    <div id="game" aria-label="Potion Panic laboratory"></div>
+    <div id="hud">
+      <span id="hearts"></span>
+      <span id="dash"></span>
+      <span id="timer"></span>
+      <span id="score"></span>
+      <span id="flasks"><span id="flaskA">LMB Slime</span><span id="flaskB">RMB/E Spark</span></span>
+    </div>
+    <div id="hint" role="status"></div>
+    <div id="chain"></div>
+    <div id="menu" role="dialog" aria-modal="true" hidden></div>
+  </main>
+  <script type="module" src="/src/client/main.ts"></script>
+</body>
+</html>

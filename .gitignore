@@ -1,0 +1,6 @@
+node_modules/
+dist/
+test-results/
+# third-party agent skills; revision pinned in skills-lock.json
+.agents/
+.claude/
