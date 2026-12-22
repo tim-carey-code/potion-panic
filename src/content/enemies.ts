@@ -1,12 +1,14 @@
 import { sec } from '../sim/constants';
 
-export type EnemyKind = 'gloop' | 'flea' | 'spitter';
+export type EnemyKind = 'gloop' | 'flea' | 'spitter' | 'crab';
 
 /** Starting values from the design plan's enemy roster. */
-export const ENEMIES: Record<EnemyKind, { name: string; hp: number; speed: number; xp: number }> = {
-  gloop: { name: 'Gloop', hp: 24, speed: 32, xp: 1 },
-  flea: { name: 'Cork Flea', hp: 18, speed: 52, xp: 1 },
-  spitter: { name: 'Spitter', hp: 36, speed: 28, xp: 2 },
+export const ENEMIES: Record<EnemyKind, { name: string; hp: number; speed: number; xp: number; points: number }> = {
+  gloop: { name: 'Gloop', hp: 24, speed: 32, xp: 1, points: 10 },
+  flea: { name: 'Cork Flea', hp: 18, speed: 52, xp: 1, points: 10 },
+  spitter: { name: 'Spitter', hp: 36, speed: 28, xp: 2, points: 10 },
+  /** Its shell halves direct hits until any reaction cracks it for good. */
+  crab: { name: 'Kiln Crab', hp: 95, speed: 21, xp: 3, points: 25 },
 };
 
 /**

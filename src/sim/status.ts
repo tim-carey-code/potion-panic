@@ -8,7 +8,7 @@ export function damageEnemy(s: State, e: Enemy, amount: number, events: GameEven
   e.hp -= amount;
   if (e.hp > 0) return;
   s.kills++;
-  s.score.kills += 10;
+  s.score.kills += ENEMIES[e.kind].points;
   s.crystals.push({ id: s.nextId++, x: e.x, y: e.y, xp: ENEMIES[e.kind].xp, pulled: false });
   events.push({ type: 'kill', x: e.x, y: e.y });
 }

@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { ENEMIES, FLEA, SPITTER } from '../content/enemies';
 import { ELEMENTS, REACTIONS } from '../content/potions';
 import { sparkTarget } from '../sim/assist';
-import { BOMB_FLIGHT, CHAIN, FLOOR, PATCH, PLAYER, ROUND_TICKS, TPS } from '../sim/constants';
+import { BOMB_FLIGHT, CHAIN, FLOOR, LAST_CALL, PATCH, PLAYER, ROUND_TICKS, TPS } from '../sim/constants';
 import { chooseCard, draftCost, rerollDraft, skipDraft } from '../sim/draft';
 import { touching } from '../sim/reactions/patches';
 import { VENTS, aimPoint, createState, makePotion, step, totalScore } from '../sim/sim';
@@ -193,6 +193,7 @@ export default class GameScene extends Phaser.Scene {
     if (event.type === 'impact') {
       this.effects.push({ x: event.x, y: event.y, r: event.r, color: COLOR[event.element], life: 160 });
     }
+    if (event.type === 'crack') this.effects.push({ x: event.x, y: event.y, r: 14, color: CREAM, life: 220 });
     if (event.type === 'kill') this.effects.push({ x: event.x, y: event.y, r: 10, color: CREAM, life: 200 });
     if (event.type === 'pop') {
       const reaction = REACTIONS.find((r) => r.id === event.reaction)!;
@@ -312,6 +313,7 @@ export default class GameScene extends Phaser.Scene {
       const [sx, sy] = frozen ? [1, 1]
         : telling ? (e.kind === 'flea' ? [1.25, 0.65] : [1 + swell, 1 + swell * 0.5])
         : e.act === 'dash' ? [0.8, 1.2] : [1 + squash, 1 - squash];
+      if (e.kind === 'crab') sprite.setTexture(e.shell ? 'crab' : 'cracked');
       if (telling) this.drawTell(e);
       sprite.setPosition(Math.round(e.x), Math.round(e.y)).setScale(sx, sy)
         .setTint(frozen ? ICE : e.burnUntil > s.tick ? 0xffa080 : e.chillUntil > s.tick ? 0xc8f0ff : 0xffffff);
@@ -405,6 +407,8 @@ export default class GameScene extends Phaser.Scene {
     text('hearts', '♥'.repeat(Math.max(0, p.hearts)) + '♡'.repeat(PLAYER.hearts - Math.max(0, p.hearts)));
     text('dash', p.dashCooldown ? `Dash ${(p.dashCooldown / TPS).toFixed(1)}` : 'Dash ready');
     text('timer', `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
+    el('timer').classList.toggle('last-call', s.tick >= LAST_CALL);
+    el('last-call').hidden = s.tick < LAST_CALL || s.tick > LAST_CALL + 2.5 * TPS;
     text('score', String(totalScore(s)));
     const touch = onTouch();
     text('xp', `XP ${s.xp}/${draftCost(s)}`);

@@ -17,6 +17,10 @@ body { display: grid; place-items: center; height: 100vh; height: 100dvh; touch-
 #hint { left: 50%; bottom: 8%; transform: translateX(-50%); white-space: nowrap; font-size: 2.2cqw; background: #201b38e0; padding: 0.5cqw 1.5cqw; }
 #hint:empty { display: none; }
 #chain { left: 0; font-weight: bold; font-size: 3.6cqw; color: #ffd84a; text-shadow: 0.3cqw 0.3cqw 0 #201b38; transform: translate(-50%, -120%); white-space: nowrap; }
+#timer.last-call { color: #ff6942; }
+#last-call { position: absolute; left: 50%; top: 17%; transform: translateX(-50%); text-align: center; font-weight: bold; font-size: 4.4cqw; color: #ff6942; text-shadow: 0.3cqw 0.3cqw 0 #201b38; pointer-events: none; white-space: nowrap; }
+#last-call[hidden] { display: none; }
+#last-call small { display: block; font-size: 2cqw; color: #fff0cf; }
 #menu { position: absolute; inset: 0; background: #201b38e8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.9cqw; font-size: 2cqw; text-align: center; }
 #menu[hidden] { display: none; }
 #menu h1 { margin: 0; font-size: 5cqw; color: #ffd84a; }

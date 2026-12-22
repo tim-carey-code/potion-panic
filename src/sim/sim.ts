@@ -1,7 +1,7 @@
 import { ENEMIES } from '../content/enemies';
 import { BOUNCE, DELIVERIES, ELEMENTS, reactionFor } from '../content/potions';
 import {
-  BOLT_SPEED, BOMB_FLIGHT, CHAIN, CRYSTAL, FLOOR, GLOOP, PATCH, PLAYER, ROUND_TICKS, SCHEDULE,
+  BOLT_SPEED, BOMB_FLIGHT, CHAIN, CRYSTAL, FLOOR, GLOOP, LAST_CALL, OPENING, PATCH, PLAYER, ROUND_TICKS, SCHEDULE,
   SPAWN, TPS, sec,
 } from './constants';
 import { maybeDraft } from './draft';
@@ -86,7 +86,7 @@ export function impact(s: State, potion: Potion, x: number, y: number, events: G
   events.push({ type: 'impact', element, x, y, r: potion.r });
   for (const e of s.enemies) {
     if (!within(e, x, y, potion.hit + GLOOP.radius)) continue;
-    damageEnemy(s, e, potion.damage, events);
+    damageEnemy(s, e, e.shell ? Math.floor(potion.damage / 2) : potion.damage, events);
     applyElement(s, e, element);
   }
   s.enemies = s.enemies.filter((e) => e.hp > 0);
@@ -275,14 +275,14 @@ export function addEnemy(s: State, x: number, y: number, hp?: number, kind: Enem
     id: s.nextId++, kind, x, y, hp: hp ?? ENEMIES[kind].hp,
     act: 'walk', actUntil: 0, dirX: 1, dirY: 0, readyAt: s.tick + TPS,
     burnUntil: 0, burnAt: 0, chillUntil: 0, freezeUntil: 0, immuneUntil: 0, scorchAt: 0,
+    shell: kind === 'crab',
   };
   s.enemies.push(enemy);
   return enemy;
 }
 
 /** A line of enemies at one vent, curving toward the middle of the room. */
-function warnGroup(s: State, kinds: EnemyKind[]) {
-  const vent = pickVent(s);
+function warnGroup(s: State, kinds: EnemyKind[], vent = pickVent(s)) {
   if (!vent) return;
   const alongX = vent.y < 80 || vent.y > 220;
   kinds.forEach((kind, i) => {
@@ -310,12 +310,10 @@ function spawn(s: State, events: GameEvent[]) {
 
   // Guaranteed opening sequence from the plan's "first minute".
   if (s.tick === 1) warnGroup(s, ['gloop']);
-  if (s.tick === sec(8)) warnGroup(s, ['gloop']);
-  if (s.tick === sec(25)) {
-    warnGroup(s, ['gloop', 'gloop', 'gloop']);
-    if (s.bestChain < 2) leakyPipe(s, events);
-  }
-  if (s.tick < sec(30)) return;
+  if (s.tick === sec(7)) warnGroup(s, ['gloop', 'gloop']);
+  if (s.tick === sec(16)) warnGroup(s, ['gloop', 'gloop', 'gloop']);
+  if (s.tick === OPENING && s.bestChain < 2) leakyPipe(s, events);
+  if (s.tick < OPENING) return;
 
   const band = SCHEDULE.filter((b) => s.tick >= b.from).pop()!;
   s.spawnBudget += band.rate / TPS;
@@ -326,11 +324,18 @@ function spawn(s: State, events: GameEvent[]) {
   const main: EnemyKind = nextRandom(s) < band.fleas ? 'flea' : 'gloop';
   if (count > 0) {
     const kinds: EnemyKind[] = Array.from({ length: count }, () => main);
-    const spitters = [...s.enemies, ...s.vents].filter((e) => e.kind === 'spitter').length;
-    if (spitters < band.spitters) kinds[0] = 'spitter';
-    warnGroup(s, kinds);
+    const alive = (kind: EnemyKind) => [...s.enemies, ...s.vents].filter((e) => e.kind === kind).length;
+    if (alive('spitter') < band.spitters) kinds[0] = 'spitter';
+    if (count > 1 && alive('crab') < band.crabs) kinds[count - 1] = 'crab';
+    const vent = pickVent(s);
+    // The opposite vent, if the player is not standing next to it.
+    const across = s.tick >= LAST_CALL && vent ? VENTS[(VENTS.indexOf(vent) + 4) % VENTS.length] : undefined;
+    if (across && farEnough(s, across)) {
+      warnGroup(s, kinds.filter((_, i) => i % 2 === 0), vent);
+      warnGroup(s, kinds.filter((_, i) => i % 2 === 1), across);
+    } else warnGroup(s, kinds, vent);
   }
-  s.groupSize = 2 + Math.floor(nextRandom(s) * 4);
+  s.groupSize = (2 + Math.floor(nextRandom(s) * 4)) * (s.tick >= LAST_CALL ? 2 : 1);
 }
 
 /** Level fixture: two connected puddles by the player's feet if they have not chained yet. */

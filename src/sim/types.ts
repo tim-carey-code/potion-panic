@@ -50,6 +50,8 @@ export interface Enemy {
   chillUntil: number;
   freezeUntil: number; immuneUntil: number;
   scorchAt: number;
+  /** Halves direct hits until a reaction cracks it. */
+  shell: boolean;
 }
 
 export interface Shot {
@@ -134,6 +136,7 @@ export type GameEvent =
   | { type: 'chain'; size: number; reaction: Reaction['id'] }
   | { type: 'pop'; reaction: Reaction['id']; x: number; y: number; r: number; index: number; size: number }
   | { type: 'kill'; x: number; y: number }
+  | { type: 'crack'; x: number; y: number }
   | { type: 'pickup' }
   | { type: 'draft' }
   | { type: 'hurt' }

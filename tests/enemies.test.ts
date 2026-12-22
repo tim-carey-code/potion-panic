@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FLEA, SPITTER } from '../src/content/enemies';
 import { ENEMIES } from '../src/content/enemies';
-import { FLOOR, GLOOP, PLAYER, ROUND_TICKS, sec } from '../src/sim/constants';
+import { FLOOR, GLOOP, LAST_CALL, PLAYER, ROUND_TICKS, sec } from '../src/sim/constants';
 import { nearestEnemy } from '../src/sim/assist';
 import { skipDraft } from '../src/sim/draft';
 import { freeze } from '../src/sim/status';
@@ -206,6 +206,29 @@ describe('Spitter', () => {
   });
 });
 
+describe('Kiln Crab', () => {
+  it('halves direct hits until a reaction cracks its shell, then for good', () => {
+    const s = room();
+    s.player.invuln = 1e9;
+    const e = addEnemy(s, 100, 100, 1000, 'crab');
+    drop(s, 'lightning', 100, 100);
+    expect(1000 - e.hp).toBe(9);
+    drop(s, 'slime', 100, 100); // 5 direct, then the pop at full strength
+    expect(1000 - e.hp).toBe(9 + 5 + 34);
+    expect(e.shell).toBe(false);
+    drop(s, 'lightning', 100, 100);
+    expect(1000 - e.hp).toBe(48 + 18);
+  });
+
+  it('is worth 25 points and 3 XP', () => {
+    const s = room();
+    addEnemy(s, 100, 100, 1, 'crab');
+    drop(s, 'slime', 100, 100);
+    expect(s.score.kills).toBe(25);
+    expect(s.crystals.map((c) => c.xp)).toEqual([3]);
+  });
+});
+
 describe('the round', () => {
   it('keeps the kind of a spawn that has to move to another vent', () => {
     const s = room();
@@ -236,8 +259,8 @@ describe('the round', () => {
 
   it('brings Fleas and one Spitter after 40 s, and keeps coming faster', () => {
     const first: Record<string, number> = {};
-    const bands = [sec(40), sec(75), sec(125), ROUND_TICKS];
-    const spawned = [0, 0, 0, 0], fleas = [0, 0, 0, 0], spitters = [0, 0, 0, 0];
+    const bands = [sec(40), sec(75), sec(125), LAST_CALL, ROUND_TICKS];
+    const spawned = [0, 0, 0, 0, 0], fleas = [0, 0, 0, 0, 0], spitters = [0, 0, 0, 0, 0], crabs = [0, 0, 0, 0, 0];
     for (let seed = 1; seed <= 20; seed++) {
       const s = createState(seed);
       const seen = new Set<number>();
@@ -253,10 +276,11 @@ describe('the round', () => {
           if (e.kind === 'flea') fleas[band]++;
         }
         for (const e of s.enemies) first[e.kind] = Math.min(first[e.kind] ?? Infinity, s.tick);
-        const alive = [...s.enemies, ...s.vents].filter((e) => e.kind === 'spitter').length;
-        spitters[band] = Math.max(spitters[band], alive);
+        const alive = (kind: string) => [...s.enemies, ...s.vents].filter((e) => e.kind === kind).length;
+        spitters[band] = Math.max(spitters[band], alive('spitter'));
+        crabs[band] = Math.max(crabs[band], alive('crab'));
         // Leave room under the cap, so every group arrives.
-        const spare = s.enemies.findIndex((e) => e.kind !== 'spitter');
+        const spare = s.enemies.findIndex((e) => e.kind === 'gloop' || e.kind === 'flea');
         if (s.enemies.length > 8 && spare >= 0) s.enemies.splice(spare, 1);
       }
     }
@@ -264,10 +288,26 @@ describe('the round', () => {
     expect(first.flea).toBeLessThan(sec(60));
     expect(first.spitter).toBeGreaterThanOrEqual(sec(40));
     expect(first.spitter).toBeLessThan(sec(60));
-    expect(spitters).toEqual([0, 1, 2, 4]);
+    expect(spitters).toEqual([0, 1, 2, 4, 4]);
+    expect(crabs).toEqual([0, 0, 1, 3, 3]);
     const perSecond = spawned.map((n, i) => n / 20 / ((bands[i] - (bands[i - 1] ?? 0)) / 60));
-    for (const [i, rate] of [1.3, 1.6, 2].entries()) expect(Math.abs(perSecond[i + 1] / rate - 1), `band ${i + 1}: ${perSecond[i + 1]}`).toBeLessThan(0.12);
-    for (const i of [1, 2, 3]) expect(fleas[i] / spawned[i]).toBeGreaterThan(0.2);
+    for (const [i, rate] of [1.3, 1.6, 2, 3].entries()) expect(Math.abs(perSecond[i + 1] / rate - 1), `band ${i + 1}: ${perSecond[i + 1]}`).toBeLessThan(0.12);
+    for (const i of [1, 2, 3, 4]) expect(fleas[i] / spawned[i]).toBeGreaterThan(0.2);
+  });
+
+  it('sends each last call group from two opposite vents', () => {
+    const s = room();
+    s.tick = LAST_CALL;
+    s.spawnBudget = s.groupSize = 6;
+    step(s, idle);
+    expect(s.vents).toHaveLength(6);
+    const middle = (from: number) => {
+      const half = s.vents.slice(from, from + 3);
+      return { x: half.reduce((n, v) => n + v.x, 0) / 3, y: half.reduce((n, v) => n + v.y, 0) / 3 };
+    };
+    const a = middle(0), b = middle(3);
+    expect(Math.abs(a.x + b.x - 480)).toBeLessThan(12);
+    expect(Math.abs(a.y + b.y - 300)).toBeLessThan(12);
   });
 
   // The first playtest's complaint: holding one button in one spot won every run.
