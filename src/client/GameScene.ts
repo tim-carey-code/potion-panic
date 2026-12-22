@@ -104,7 +104,10 @@ export default class GameScene extends Phaser.Scene {
       (document.activeElement as HTMLElement | null)?.blur();
       return;
     }
-    this.showMenu('<h1>Paused</h1><p>WASD move · mouse aim · Space dash · Esc/P pause</p>', [
+    const help = el('stage').classList.contains('touch')
+      ? 'Drag left to move · drag right to throw · Spark and Dash buttons'
+      : 'WASD move · mouse aim · Space dash · Esc/P pause';
+    this.showMenu(`<h1>Paused</h1><p>${help}</p>`, [
       ['Resume', () => this.setPaused(false)],
       ['Restart', () => this.restart(newSeed())],
     ]);

@@ -39,7 +39,6 @@ test('a draft pauses the game, ignores carried input and changes the next throw'
   await page.mouse.up();
   await page.keyboard.up('Space');
   await page.keyboard.press('Space');
-  await page.keyboard.press('Escape');
   await expect(page.locator('.card')).toHaveCount(3);
   await page.screenshot({ path: 'test-results/5-draft.png' });
 
@@ -58,6 +57,28 @@ test('a draft pauses the game, ignores carried input and changes the next throw'
   await ticks(page, 30);
   expect((await state(page)).patches.at(-1).r).toBeCloseTo(23);
   expect(errors).toEqual([]);
+});
+
+test('Escape keeps the draft open, and keys 2 and 3 pick their cards', async ({ page }) => {
+  await start(page);
+  await change(page, 's.xp = 12;');
+  await expect(page.locator('.card')).toHaveCount(3);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.card')).toHaveCount(3);
+  await page.waitForTimeout(450);
+  await page.keyboard.press('2');
+  await expect(page.locator('#menu')).toBeHidden();
+  expect((await state(page)).flasks[1].bounce).toBe(true);
+
+  await change(page, 's.xp = 18;');
+  await expect(page.locator('.card')).toHaveCount(3);
+  await page.waitForTimeout(450);
+  const third = await page.locator('.card b').nth(2).textContent();
+  const before = JSON.stringify([(await state(page)).flasks, (await state(page)).passives]);
+  await page.keyboard.press('3');
+  await expect(page.locator('#menu'), `card 3 was ${third}`).toBeHidden();
+  const after = await state(page);
+  expect(JSON.stringify([after.flasks, after.passives])).not.toBe(before);
 });
 
 test('a card click in the first moment is ignored, then a later click picks', async ({ page }) => {

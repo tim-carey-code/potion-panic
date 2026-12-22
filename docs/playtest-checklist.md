@@ -16,5 +16,7 @@ None of these can be passed by automated tests. Tick them only after a person ha
 - [ ] Real phone, landscape (`npm run dev -- --host`, then open the printed address): move, aim
       and Spark at the same time; buttons are reachable and do not hide the fight; text is legible.
       Only emulated touch has been tested.
+- [ ] Small phone: cards and flask labels are readable. Portrait has no layout or rotate prompt yet.
+- [ ] Touch button transparency: vent warnings stay visible under Spark and Dash.
 - [ ] Firefox and Safari.
 - [ ] Frame rate on a modest device.

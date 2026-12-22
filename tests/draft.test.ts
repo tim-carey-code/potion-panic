@@ -41,8 +41,11 @@ describe('drafts', () => {
           expect(kinds.some((k) => k === 'wide' || k === 'shoes')).toBe(true);
         }
         if (n === 1 && !s.flasks.some((f) => f.bounce)) expect(kinds).toContain('bounce');
-        if (n === 2 && s.flasks.every((f) => f.element === 'slime' || f.element === 'lightning')) {
-          expect(cards.some((id) => /^element:\d:(fire|ice)$/.test(id))).toBe(true);
+        if (n === 2) {
+          expect(kinds, `seed ${seed}`).toContain('element');
+          if (s.flasks.every((f) => f.element === 'slime' || f.element === 'lightning')) {
+            expect(cards.some((id) => /^element:\d:(fire|ice)$/.test(id))).toBe(true);
+          }
         }
         const before = JSON.stringify([s.flasks, s.passives]);
         expect(chooseCard(s, Math.floor(nextRandom(pick) * 3))).toBe(true);
@@ -91,6 +94,16 @@ describe('drafts', () => {
     open(s);
     skipDraft(s);
     expect(totalScore(s)).toBe(100);
+  });
+
+  it('drafting never touches the spawn random stream', () => {
+    const s = createState(9);
+    const spawnStream = s.rng;
+    for (let n = 0; n < 6; n++) {
+      open(s);
+      chooseCard(s, 0);
+    }
+    expect(s.rng).toBe(spawnStream);
   });
 
   it('replays identically from a seed, including a save and load during a draft', () => {

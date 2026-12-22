@@ -18,7 +18,7 @@ Task brief for milestone 1 of `Potion-Panic-Game-Plan.md`.
 
 ## Out of scope
 Trap, Split, Lingering, the other ten passives, automatic flask B and optional desktop assist, other enemies, the boss, hearts on the floor,
-journal, sound, final art, settings and saves.
+journal, sound, final art, settings, saves, portrait layout and its rotate prompt.
 
 ## Acceptance checks
 1. Each of the six element pairs triggers its named reaction in both orders.

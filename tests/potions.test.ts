@@ -159,6 +159,49 @@ describe('statuses', () => {
   });
 });
 
+describe('timings and order', () => {
+  it('uses the plan\'s chill and freeze durations', () => {
+    const s = room();
+    const e = addEnemy(s, 100, 100, 1000);
+    impact(s, potion(s, 'ice'), 100, 100);
+    expect(e.chillUntil - s.tick).toBe(sec(1.5));
+    impact(s, potion(s, 'ice'), 100, 100);
+    expect(e.freezeUntil - s.tick).toBe(sec(0.6));
+  });
+
+  it('refreshing Fire on the tick a burn is due does not lose it', () => {
+    const s = room();
+    const e = addEnemy(s, 100, 100, 1000);
+    impact(s, potion(s, 'fire'), 100, 100);
+    hold(s, sec(3) - 1);
+    // The next step is the third burn tick. Land the second hit inside it.
+    s.tick++;
+    impact(s, potion(s, 'fire'), 100, 100);
+    s.tick--;
+    hold(s, sec(5));
+    expect(1000 - e.hp).toBe(2 * 12 + 6 * 4);
+  });
+
+  it('resolves flask A before flask B when both land together', () => {
+    const s = room();
+    const shot = (id: number, flask: 0 | 1, element: Element, x: number) => ({
+      id, flask, potion: potion(s, element, 'bomb'), x, y: 100, fromX: x, fromY: 100, toX: x, toY: 100,
+      age: sec(1), bounce: false, skip: [],
+    });
+    s.shots.push(shot(1, 1, 'lightning', 110), shot(2, 0, 'slime', 100));
+    const events = step(s, idle);
+    // A's goo lands first and becomes the fuel, so the pop is at A's spot.
+    expect(events.find((ev) => ev.type === 'pop')).toMatchObject({ x: 100 });
+  });
+
+  it('patches leave the floor after their lifetime', () => {
+    const s = room();
+    impact(s, potion(s, 'slime'), 100, 100);
+    hold(s, PATCH.life);
+    expect(s.patches).toHaveLength(0);
+  });
+});
+
 describe('deliveries, Bounce and Wide Mouth', () => {
   const fire = (s: State, x: number, y: number, ticks = 60) => {
     s.player.x = 60;

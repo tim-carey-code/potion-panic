@@ -28,7 +28,7 @@ export function thaw(s: State, e: Enemy) {
 export function applyElement(s: State, e: Enemy, element: Element) {
   if (element === 'fire') {
     // Reapplying restarts the duration but must not push back a tick already due.
-    if (e.burnUntil <= s.tick) e.burnAt = s.tick + STATUS.burn.every;
+    if (e.burnUntil < s.tick || e.burnAt > e.burnUntil) e.burnAt = s.tick + STATUS.burn.every;
     e.burnUntil = s.tick + STATUS.burn.duration;
   }
   if (element === 'ice') {

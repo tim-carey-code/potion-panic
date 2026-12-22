@@ -76,12 +76,13 @@ function deal(s: State): string[] {
   const noBounce = !s.flasks[0].bounce && !s.flasks[1].bounce;
   const basic = (e: Element) => e === 'slime' || e === 'lightning';
   if (s.draftsTaken === 1 && noBounce) add(draw(s, 'socket', cards, (id) => id.startsWith('bounce:')));
-  // The third draft introduces a new pair, if the flasks are still the starting two.
-  if (s.draftsTaken === 2 && s.flasks.every((f) => basic(f.element))) {
-    add(draw(s, 'socket', cards, (id) => {
+  // The third draft introduces a new pair: a new element, Fire or Ice where possible.
+  if (s.draftsTaken === 2) {
+    const swaps = (want: (e: Element) => boolean) => draw(s, 'socket', cards, (id) => {
       const card = parseCard(id);
-      return card.kind === 'element' && !basic(card.element);
-    }));
+      return card.kind === 'element' && want(card.element);
+    });
+    add(swaps((e) => !basic(e)) ?? swaps(() => true));
   }
   if (!cards.length) add(draw(s, 'socket', cards));
   add(draw(s, 'passive', cards));

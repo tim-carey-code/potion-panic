@@ -32,10 +32,18 @@ body { display: grid; place-items: center; }
 #menu .card kbd { align-self: flex-start; font: inherit; border: 1px solid; padding: 0 0.6cqw; }
 .slime { color: #8ce84d; } .lightning { color: #ffd84a; } .fire { color: #ff6942; } .ice { color: #56cff5; }
 
+/* Keep card text readable on a small phone. */
+@container (max-width: 720px) {
+  #menu button.card { width: 30cqw; gap: 0.4cqw; padding: 0.8cqw; font-size: 2.2cqw; }
+  #menu .card small { font-size: 2.1cqw; line-height: 1.25; }
+  #menu .card b { font-size: 2.6cqw; }
+  #flasks { font-size: 1.6cqw; }
+}
+
 /* Touch controls, shown once a touchscreen is in use. */
 #touch { display: none; }
 #stage.touch #touch { display: block; }
-#touch button { position: absolute; font: inherit; font-size: 2.2cqw; min-width: 44px; min-height: 44px; background: #7746b8c0; color: #fff0cf; border: 2px solid #fff0cf; border-radius: 50%; touch-action: none; }
+#touch button { position: absolute; font: inherit; font-size: 2.2cqw; min-width: 44px; min-height: 44px; background: #7746b833; color: #fff0cf; border: 2px solid #fff0cf99; border-radius: 50%; touch-action: none; }
 #touch-spark { right: 4%; bottom: 8%; width: 14cqw; height: 14cqw; }
 #touch-dash { left: 4%; bottom: 8%; width: 9cqw; height: 9cqw; }
 #touch-pause { right: 1.5%; top: 13%; }

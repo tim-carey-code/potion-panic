@@ -35,8 +35,9 @@ export function createInput(stage: HTMLElement, onPause: () => void, getState: (
   };
   // Mouse events rather than pointer events: a second button held down fires no pointerdown.
   stage.addEventListener('mousedown', (e) => {
-    if ((e.target as HTMLElement).closest('#menu, #touch')) return;
-    e.preventDefault();
+    if ((e.target as HTMLElement).closest('#menu')) return;
+    e.preventDefault(); // also keeps a touch button from taking the keyboard
+    if ((e.target as HTMLElement).closest('#touch')) return;
     buttons.add(e.button);
     if (e.button === 0) latchA = true;
     if (e.button === 2) latchB = true;
@@ -45,6 +46,10 @@ export function createInput(stage: HTMLElement, onPause: () => void, getState: (
   window.addEventListener('pointermove', point);
   window.addEventListener('pointerdown', point);
   stage.addEventListener('contextmenu', (e) => e.preventDefault());
+  // A real mouse puts a hybrid laptop back into desktop mode.
+  const mouse = (e: PointerEvent) => { if (e.pointerType === 'mouse') stage.classList.remove('touch'); };
+  window.addEventListener('pointermove', mouse);
+  window.addEventListener('pointerdown', mouse);
 
   // Touch: left half is a floating move stick, right half aims and throws flask A.
   if (matchMedia('(pointer: coarse)').matches) stage.classList.add('touch');
