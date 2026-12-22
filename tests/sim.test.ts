@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BOLT, BOMB, FLOOR, PATCH, PLAYER, ROUND_TICKS, sec } from '../src/sim/constants';
-import { addEnemy, aimPoint, createState, impact, step, totalScore } from '../src/sim/sim';
+import { DELIVERIES, ELEMENTS } from '../src/content/potions';
+import { BOMB_FLIGHT, FLOOR, PATCH, PLAYER, ROUND_TICKS, sec } from '../src/sim/constants';
+import { skipDraft } from '../src/sim/draft';
+import { addEnemy, aimPoint, createState, impact, makePotion, step, totalScore } from '../src/sim/sim';
 import type { GameEvent, Input, State } from '../src/sim/types';
 
 const idle: Input = { moveX: 0, moveY: 0, aimX: 300, aimY: 150, fireA: false, fireB: false, dash: false };
@@ -17,12 +19,15 @@ function room(): State {
 function run(s: State, ticks: number, input: Partial<Input> = {}) {
   const log: { tick: number; event: GameEvent }[] = [];
   for (let i = 0; i < ticks; i++) {
+    if (s.draft) skipDraft(s);
     for (const event of step(s, { ...idle, ...input })) log.push({ tick: s.tick, event });
   }
   return log;
 }
 
-const row = (s: State, xs: number[], y = 100) => xs.forEach((x) => impact(s, 'slime', x, y));
+const goo = (s: State) => makePotion(s, { element: 'slime', delivery: 'bomb' });
+const spark = (s: State) => makePotion(s, { element: 'lightning', delivery: 'bolt' });
+const row = (s: State, xs: number[], y = 100) => xs.forEach((x) => impact(s, goo(s), x, y));
 
 describe('Conductor', () => {
   it('passes the worked three-puddle test', () => {
@@ -30,7 +35,7 @@ describe('Conductor', () => {
     row(s, [100, 136, 172, 220]);
     const dummy = addEnemy(s, 118, 100, 1000);
     const start = s.tick;
-    const events = impact(s, 'lightning', 88, 100);
+    const events = impact(s, spark(s), 88, 100);
     expect(s.patches.map((p) => p.x)).toEqual([220]);
     const pops = events.filter((e) => e.type === 'pop').map(() => s.tick - start);
     for (let i = 0; i < 6; i++) {
@@ -46,9 +51,9 @@ describe('Conductor', () => {
 
   it('works in both orders', () => {
     const s = room();
-    impact(s, 'lightning', 100, 100);
-    impact(s, 'lightning', 120, 100);
-    impact(s, 'slime', 95, 100);
+    impact(s, spark(s), 100, 100);
+    impact(s, spark(s), 120, 100);
+    impact(s, goo(s), 95, 100);
     expect(s.bestChain).toBe(2);
     expect(s.patches).toHaveLength(0);
   });
@@ -56,7 +61,7 @@ describe('Conductor', () => {
   it('links tangent circles and leaves disconnected ones', () => {
     const s = room();
     row(s, [100, 140, 181]);
-    impact(s, 'lightning', 90, 100);
+    impact(s, spark(s), 90, 100);
     expect(s.bestChain).toBe(2);
     expect(s.patches.map((p) => p.x)).toEqual([181]);
   });
@@ -64,7 +69,7 @@ describe('Conductor', () => {
   it('does not join two groups through the trigger', () => {
     const s = room();
     row(s, [100, 150]);
-    impact(s, 'lightning', 122, 100);
+    impact(s, spark(s), 122, 100);
     expect(s.bestChain).toBe(1);
     expect(s.patches.map((p) => p.x)).toEqual([150]); // equidistant would pick the oldest
   });
@@ -72,7 +77,7 @@ describe('Conductor', () => {
   it('takes at most 12 patches and leaves the rest', () => {
     const s = room();
     row(s, Array.from({ length: 13 }, (_, i) => 40 + i * 30));
-    impact(s, 'lightning', 30, 100);
+    impact(s, spark(s), 30, 100);
     expect(s.bestChain).toBe(12);
     expect(s.patches).toHaveLength(1);
     expect(s.score.chains).toBe(5 * 12 ** 2);
@@ -81,8 +86,8 @@ describe('Conductor', () => {
   it('consumes fuel once', () => {
     const s = room();
     row(s, [100, 130]);
-    impact(s, 'lightning', 90, 100);
-    impact(s, 'lightning', 90, 100);
+    impact(s, spark(s), 90, 100);
+    impact(s, spark(s), 90, 100);
     expect(s.chainsTriggered).toBe(1);
     expect(s.patches.map((p) => p.element)).toEqual(['lightning']);
   });
@@ -91,7 +96,7 @@ describe('Conductor', () => {
     const s = room();
     row(s, [100, 104, 108, 112, 116]);
     const dummy = addEnemy(s, 108, 100, 1000);
-    impact(s, 'lightning', 80, 100);
+    impact(s, spark(s), 80, 100);
     for (let i = 0; i < 20; i++) {
       step(s, idle);
       dummy.x = 108;
@@ -102,36 +107,36 @@ describe('Conductor', () => {
 
   it('ignores an expired puddle', () => {
     const s = room();
-    impact(s, 'slime', 100, 100);
+    impact(s, goo(s), 100, 100);
     s.tick += PATCH.life;
-    impact(s, 'lightning', 100, 100);
+    impact(s, spark(s), 100, 100);
     expect(s.chainsTriggered).toBe(0);
   });
 
   it('damages on the bolt burst radius, not the patch radius', () => {
     const s = room();
-    const edge = addEnemy(s, 100 + BOLT.hit + 6, 100, 1000); // 15 px: still hit
-    const beyond = addEnemy(s, 100 + BOLT.hit + 7, 100, 1000); // 16 px: misses
-    impact(s, 'lightning', 100, 100);
-    expect(1000 - edge.hp).toBe(BOLT.damage);
+    const edge = addEnemy(s, 100 + DELIVERIES.bolt.hit + 6, 100, 1000); // 15 px: still hit
+    const beyond = addEnemy(s, 100 + DELIVERIES.bolt.hit + 7, 100, 1000); // 16 px: misses
+    impact(s, spark(s), 100, 100);
+    expect(1000 - edge.hp).toBe(ELEMENTS.lightning.damage);
     expect(beyond.hp).toBe(1000);
     // The landed puddle keeps its full patch radius either way.
     expect(s.patches).toHaveLength(1);
-    expect(s.patches[0].r).toBe(BOLT.radius);
+    expect(s.patches[0].r).toBe(DELIVERIES.bolt.radius);
   });
 
   it('keeps the bomb blast radius', () => {
     const s = room();
-    const edge = addEnemy(s, 100 + BOMB.radius + 6, 100, 1000); // 26 px: still hit
-    const beyond = addEnemy(s, 100 + BOMB.radius + 7, 100, 1000); // 27 px: misses
-    impact(s, 'slime', 100, 100);
-    expect(1000 - edge.hp).toBe(BOMB.damage);
+    const edge = addEnemy(s, 100 + DELIVERIES.bomb.radius + 6, 100, 1000); // 26 px: still hit
+    const beyond = addEnemy(s, 100 + DELIVERIES.bomb.radius + 7, 100, 1000); // 27 px: misses
+    impact(s, goo(s), 100, 100);
+    expect(1000 - edge.hp).toBe(ELEMENTS.slime.damage);
     expect(beyond.hp).toBe(1000);
   });
 
   it('keeps at most 40 live patches, evicting the oldest', () => {
     const s = room();
-    for (let i = 0; i < 45; i++) impact(s, 'slime', 20 + i * 9, 100);
+    for (let i = 0; i < 45; i++) impact(s, goo(s), 20 + i * 9, 100);
     expect(s.patches).toHaveLength(PATCH.max);
     expect(s.patches[0].x).toBe(20 + 5 * 9);
   });
@@ -172,10 +177,10 @@ describe('player', () => {
     const s = room();
     const throws = run(s, 58, { fireA: true, fireB: true, aimX: 40, aimY: 200 })
       .filter((l) => l.event.type === 'throw');
-    const ticks = (kind: string) =>
-      throws.filter((l) => l.event.type === 'throw' && l.event.kind === kind).map((l) => l.tick - 101);
-    expect(ticks('bomb')).toEqual([0, BOMB.cooldown, BOMB.cooldown * 2]);
-    expect(ticks('bolt')).toEqual([0, 19, 38, 57]);
+    const ticks = (flask: number) =>
+      throws.filter((l) => l.event.type === 'throw' && l.event.flask === flask).map((l) => l.tick - 101);
+    expect(ticks(0)).toEqual([0, DELIVERIES.bomb.cooldown, DELIVERIES.bomb.cooldown * 2]);
+    expect(ticks(1)).toEqual([0, 19, 38, 57]);
   });
 
   it('clamps aim to reach and floor', () => {
@@ -214,7 +219,10 @@ describe('player', () => {
   it('a killed enemy cannot hit on the same tick', () => {
     const s = room();
     addEnemy(s, s.player.x, s.player.y, 1);
-    s.shots.push({ id: 999, kind: 'bomb', x: 40, y: 240, fromX: 40, fromY: 240, toX: 40, toY: 240, age: BOMB.flight });
+    s.shots.push({
+      id: 999, flask: 0, potion: goo(s), x: 40, y: 240, fromX: 40, fromY: 240, toX: 40, toY: 240,
+      age: BOMB_FLIGHT, bounce: false, skip: [],
+    });
     step(s, idle);
     expect(s.player.hearts).toBe(PLAYER.hearts);
   });
@@ -227,7 +235,7 @@ describe('round', () => {
     const fresh = createState(7);
     expect(fresh).toMatchObject({ tick: 0, enemies: [], patches: [], chains: [], shots: [], vents: [], outcome: null });
     expect(fresh.player.hearts).toBe(PLAYER.hearts);
-    expect(fresh.score).toEqual({ kills: 0, chains: 0, hearts: 0 });
+    expect(fresh.score).toEqual({ kills: 0, chains: 0, hearts: 0, skips: 0, xp: 0 });
   });
 
   it('supplies two linked puddles at 25 s if there has been no chain', () => {
@@ -235,7 +243,7 @@ describe('round', () => {
     s.player.invuln = 1e9;
     run(s, sec(25));
     expect(s.patches).toHaveLength(2);
-    impact(s, 'lightning', s.patches[0].x, s.patches[0].y);
+    impact(s, spark(s), s.patches[0].x, s.patches[0].y);
     expect(s.bestChain).toBe(2);
   });
 
@@ -243,8 +251,8 @@ describe('round', () => {
     const s = createState(3);
     s.player.invuln = 1e9;
     run(s, sec(10));
-    impact(s, 'slime', s.player.x + 26, s.player.y);
-    impact(s, 'lightning', s.player.x + 26, s.player.y);
+    impact(s, goo(s), s.player.x + 26, s.player.y);
+    impact(s, spark(s), s.player.x + 26, s.player.y);
     expect(s.bestChain).toBe(1); // a pop, but not a chain: hints and the pipe stay
     run(s, sec(25) - sec(10));
     expect(s.patches).toHaveLength(2);
@@ -255,13 +263,13 @@ describe('round', () => {
     s.player.invuln = 1e9;
     run(s, sec(10));
     row(s, [s.player.x + 26, s.player.x + 62], s.player.y);
-    impact(s, 'lightning', s.player.x + 26, s.player.y);
+    impact(s, spark(s), s.player.x + 26, s.player.y);
     expect(s.bestChain).toBe(2);
     run(s, sec(25) - sec(10));
     expect(s.patches).toHaveLength(0);
   });
 
-  it('passes at 90 s with a heart bonus', () => {
+  it('passes at 180 s with a heart bonus', () => {
     const s = createState(3);
     s.player.invuln = 1e9;
     run(s, ROUND_TICKS);
@@ -275,11 +283,12 @@ describe('round', () => {
     s.player.invuln = 1e9;
     for (let i = 0; i < ROUND_TICKS; i++) {
       const before = new Set(s.enemies.map((e) => e.id));
+      if (s.draft) skipDraft(s);
       step(s, { ...idle, moveX: Math.sin(i / 90), moveY: Math.cos(i / 130) });
       for (const e of s.enemies) {
         if (!before.has(e.id)) expect(Math.hypot(e.x - s.player.x, e.y - s.player.y)).toBeGreaterThanOrEqual(80);
       }
-      expect(s.enemies.length).toBeLessThanOrEqual(18);
+      expect(s.enemies.length).toBeLessThanOrEqual(24);
     }
   });
 
@@ -291,6 +300,8 @@ describe('round', () => {
     const a = createState(42);
     let b = createState(42);
     for (let i = 0; i < sec(60); i++) {
+      if (a.draft) skipDraft(a);
+      if (b.draft) skipDraft(b);
       step(a, input(i));
       step(b, input(i));
       if (i % 617 === 0 || b.chains.length) b = JSON.parse(JSON.stringify(b));
