@@ -21,7 +21,7 @@ export function createState(seed: number): State {
     tick: 0,
     nextId: 1,
     player: {
-      x: 240, y: 150, hearts: PLAYER.hearts, invuln: 0,
+      x: 240, y: 150, hearts: PLAYER.hearts, invuln: 0, vx: 0, vy: 0,
       dashLeft: 0, dashCooldown: 0, dashX: 1, dashY: 0, faceX: 1, faceY: 0,
       cooldownA: 0, cooldownB: 0,
     },
@@ -115,6 +115,9 @@ function movePlayer(s: State, input: Input, events: GameEvent[]) {
   const mx = len ? input.moveX / len : 0;
   const my = len ? input.moveY / len : 0;
   if (len) { p.faceX = mx; p.faceY = my; }
+  const speed = PLAYER.speed * (1 + 0.1 * s.passives.shoes);
+  p.vx = mx * speed;
+  p.vy = my * speed;
   if (input.dash && p.dashCooldown === 0 && p.dashLeft === 0) {
     p.dashLeft = PLAYER.dashTicks;
     p.dashCooldown = PLAYER.dashCooldown;
@@ -127,9 +130,8 @@ function movePlayer(s: State, input: Input, events: GameEvent[]) {
     p.x += p.dashX * step;
     p.y += p.dashY * step;
   } else {
-    const speed = PLAYER.speed * (1 + 0.1 * s.passives.shoes);
-    p.x += (mx * speed) / TPS;
-    p.y += (my * speed) / TPS;
+    p.x += p.vx / TPS;
+    p.y += p.vy / TPS;
   }
   clampFloor(p, PLAYER.radius);
 }

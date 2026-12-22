@@ -34,6 +34,8 @@ export interface Player {
   hearts: number;
   invuln: number;
   dashLeft: number; dashCooldown: number;
+  /** Walking velocity in px/s, which monsters use to head the player off. */
+  vx: number; vy: number;
   dashX: number; dashY: number;
   faceX: number; faceY: number;
   cooldownA: number; cooldownB: number;
