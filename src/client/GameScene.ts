@@ -6,14 +6,20 @@ import { BOMB_FLIGHT, CHAIN, FLOOR, LAST_CALL, PATCH, PLAYER, ROUND_TICKS, TPS }
 import { chooseCard, draftCost, rerollDraft, skipDraft } from '../sim/draft';
 import { touching } from '../sim/reactions/patches';
 import { VENTS, aimPoint, createState, makePotion, step, totalScore } from '../sim/sim';
-import type { Element, GameEvent, Patch, State } from '../sim/types';
+import type { Element, EnemyKind, GameEvent, Patch, State } from '../sim/types';
 import { speedFactor } from '../sim/status';
 import { makeTextures } from './art';
 import { SYMBOL, cardText, recipe } from './cards';
 import { createInput } from './input';
+import { createSound } from './sound';
 
 const INK = 0x201b38, PURPLE = 0x7746b8, CREAM = 0xfff0cf, LIME = 0x8ce84d, BOLT = 0xffd84a, FIRE = 0xff6942, ICE = 0x56cff5, PINK = 0xff6fae;
 const COLOR: Record<Element, number> = { slime: LIME, lightning: BOLT, fire: FIRE, ice: ICE };
+const SPLAT: Record<EnemyKind, number> = { gloop: LIME, flea: FIRE, spitter: PURPLE, crab: CREAM };
+/** The game holds still this long when a heart is lost. Presses made meanwhile still count. */
+const HURT_FREEZE_MS = 90;
+/** Shorter chains happen every second or so, and must not rattle the screen. */
+const SHAKE_CHAIN = 5;
 /** A draft ignores presses this long, so a click meant for the fight picks nothing. */
 const CARD_DELAY_MS = 400;
 const STEP_MS = 1000 / TPS;
@@ -30,6 +36,12 @@ export default class GameScene extends Phaser.Scene {
   private hero!: Phaser.GameObjects.Image;
   private monsters = new Map<number, Phaser.GameObjects.Image>();
   private effects: { x: number; y: number; r: number; color: number; life: number }[] = [];
+  private bits: { x: number; y: number; vx: number; vy: number; color: number; life: number }[] = [];
+  /** Health last drawn, and how long to stay white after losing some. */
+  private struck = new Map<number, { hp: number; flash: number }>();
+  private freeze = 0;
+  private sfx = createSound();
+  private calm = matchMedia('(prefers-reduced-motion: reduce)');
   private accumulator = 0;
   private paused = false;
   private menuDelay = 0;
@@ -51,6 +63,7 @@ export default class GameScene extends Phaser.Scene {
     window.addEventListener('keydown', (e) => {
       const index = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
       if (index >= 0 && !e.repeat) this.pickCard(index);
+      if (e.code === 'KeyM' && !e.repeat) this.toggleSound();
     });
     window.addEventListener('blur', () => this.setPaused(true));
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.setPaused(true); });
@@ -67,6 +80,9 @@ export default class GameScene extends Phaser.Scene {
     for (const sprite of this.monsters.values()) sprite.destroy();
     this.monsters.clear();
     this.effects = [];
+    this.bits = [];
+    this.struck.clear();
+    this.freeze = 0;
     this.accumulator = 0;
     this.paused = false;
     this.menuDelay = 0;
@@ -82,12 +98,18 @@ export default class GameScene extends Phaser.Scene {
 
   update(_time: number, delta: number) {
     if (this.paused) return;
+    if (this.freeze > 0) {
+      this.freeze -= delta;
+      return;
+    }
     // At most five catch-up steps; anything longer is dropped, not simulated.
     this.accumulator = Math.min(this.accumulator + delta, STEP_MS * 5);
     while (this.accumulator >= STEP_MS && !this.state.draft) {
       this.accumulator -= STEP_MS;
       const events = step(this.state, this.controls.sample());
       for (const event of events) this.react(event);
+      if (this.state.tick === LAST_CALL) this.sfx.play('lastCall');
+      if (this.state.outcome) this.sfx.play(this.state.outcome === 'passed' ? 'passed' : 'lost');
     }
     this.render(delta);
     if (this.state.draft && el('menu').hidden) this.showDraft();
@@ -114,11 +136,13 @@ export default class GameScene extends Phaser.Scene {
     const [a, b] = this.state.flasks.map((f) => ELEMENTS[f.element].name);
     const help = onTouch()
       ? `Left thumb moves · hold ${a} to throw, drag it to aim · ${b} aims itself`
-      : 'WASD move · mouse aim · Space dash · Esc/P pause';
+      : 'WASD move · mouse aim · Space dash · M sound · Esc/P pause';
     this.showMenu(`<h1>Paused</h1><p>${help}</p>`, [
       ['Resume', () => this.setPaused(false)],
       ['Restart', () => this.restart(newSeed())],
+      [this.soundLabel(), () => this.toggleSound()],
     ]);
+    el('menu').querySelector('.row')!.lastElementChild!.id = 'sound';
   }
 
   private showMenu(html: string, actions: [string, () => void][]) {
@@ -163,7 +187,9 @@ export default class GameScene extends Phaser.Scene {
 
   private pickCard(index: number) {
     if (!this.state.draft || performance.now() < this.cardsReadyAt) return;
-    if (chooseCard(this.state, index)) this.closeDraft();
+    if (!chooseCard(this.state, index)) return;
+    this.sfx.play('pick');
+    this.closeDraft();
   }
 
   private closeDraft() {
@@ -188,18 +214,36 @@ export default class GameScene extends Phaser.Scene {
     el('menu').dataset.guard = '';
   }
 
+  private toggleSound() {
+    this.sfx.toggle();
+    const button = document.getElementById('sound');
+    if (button) button.textContent = this.soundLabel();
+  }
+
+  private soundLabel() {
+    return `Sound: ${this.sfx.muted ? 'off' : 'on'}`;
+  }
+
   private react(event: GameEvent) {
+    this.sfx.event(event);
     if (event.type === 'throw' && event.flask === 0) this.threwA = true;
     if (event.type === 'impact') {
       this.effects.push({ x: event.x, y: event.y, r: event.r, color: COLOR[event.element], life: 160 });
     }
     if (event.type === 'crack') this.effects.push({ x: event.x, y: event.y, r: 14, color: CREAM, life: 220 });
-    if (event.type === 'kill') this.effects.push({ x: event.x, y: event.y, r: 10, color: CREAM, life: 200 });
+    if (event.type === 'crack') this.splat(event.x, event.y, CREAM, 8);
+    if (event.type === 'kill') {
+      this.effects.push({ x: event.x, y: event.y, r: 10, color: CREAM, life: 200 });
+      this.splat(event.x, event.y, SPLAT[event.kind], event.kind === 'crab' ? 14 : 7);
+    }
     if (event.type === 'pop') {
       const reaction = REACTIONS.find((r) => r.id === event.reaction)!;
       for (const element of reaction.pair) {
         const r = element === reaction.pair[0] ? event.r : event.r * 0.7;
         this.effects.push({ x: event.x, y: event.y, r, color: COLOR[element], life: 220 });
+      }
+      if (event.index === event.size - 1 && event.size >= SHAKE_CHAIN && !this.calm.matches) {
+        this.cameras.main.shake(140, 0.0012 * Math.min(event.size, 10));
       }
       if (event.index === event.size - 1 && event.size > 1) {
         const label = el('chain');
@@ -209,7 +253,22 @@ export default class GameScene extends Phaser.Scene {
         this.chainTimer = 1200;
       }
     }
-    if (event.type === 'hurt') this.cameras.main.flash(120, 255, 105, 66);
+    if (event.type === 'hurt') {
+      const { x, y } = this.state.player;
+      this.splat(x, y, FIRE, 12);
+      this.effects.push({ x, y, r: 26, color: FIRE, life: 220 });
+      if (this.calm.matches) return;
+      this.cameras.main.flash(120, 255, 105, 66);
+      this.cameras.main.shake(180, 0.008);
+      this.freeze = HURT_FREEZE_MS;
+    }
+  }
+
+  private splat(x: number, y: number, color: number, count: number) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2, speed = 25 + Math.random() * 70;
+      this.bits.push({ x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, color, life: 200 + Math.random() * 180 });
+    }
   }
 
   private drawRoom() {
@@ -314,9 +373,14 @@ export default class GameScene extends Phaser.Scene {
         : telling ? (e.kind === 'flea' ? [1.25, 0.65] : [1 + swell, 1 + swell * 0.5])
         : e.act === 'dash' ? [0.8, 1.2] : [1 + squash, 1 - squash];
       if (e.kind === 'crab') sprite.setTexture(e.shell ? 'crab' : 'cracked');
+      const last = this.struck.get(e.id) ?? { hp: e.hp, flash: 0 };
+      last.flash = e.hp < last.hp ? 80 : last.flash - delta;
+      last.hp = e.hp;
+      this.struck.set(e.id, last);
       if (telling) this.drawTell(e);
       sprite.setPosition(Math.round(e.x), Math.round(e.y)).setScale(sx, sy)
-        .setTint(frozen ? ICE : e.burnUntil > s.tick ? 0xffa080 : e.chillUntil > s.tick ? 0xc8f0ff : 0xffffff);
+        .setTintMode(last.flash > 0 ? Phaser.TintModes.FILL : Phaser.TintModes.MULTIPLY)
+        .setTint(last.flash > 0 ? CREAM : frozen ? ICE : e.burnUntil > s.tick ? 0xffa080 : e.chillUntil > s.tick ? 0xc8f0ff : 0xffffff);
       if (frozen) this.top.lineStyle(1, CREAM).strokeRect(e.x - 8, e.y - 7, 16, 14);
       if (e.burnUntil > s.tick) this.top.fillStyle(FIRE).fillTriangle(e.x - 3, e.y - 6, e.x + 3, e.y - 6, e.x, e.y - 11 - (s.tick % 12 < 6 ? 2 : 0));
     }
@@ -324,6 +388,15 @@ export default class GameScene extends Phaser.Scene {
       if (alive.has(id)) continue;
       sprite.destroy();
       this.monsters.delete(id);
+      this.struck.delete(id);
+    }
+
+    // Drawn on the floor, so bits never hide a monster, a warning or a shot.
+    this.bits = this.bits.filter((b) => (b.life -= delta) > 0);
+    for (const b of this.bits) {
+      b.x += (b.vx * delta) / 1000;
+      b.y += (b.vy * delta) / 1000;
+      this.floor.fillStyle(b.color, Math.min(1, b.life / 120)).fillRect(Math.round(b.x) - 1, Math.round(b.y) - 1, 2, 2);
     }
 
     for (const c of s.crystals) {

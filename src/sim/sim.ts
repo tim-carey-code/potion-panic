@@ -371,7 +371,7 @@ export function step(s: State, input: Input): GameEvent[] {
   popChains(s, events);
   moveShots(s, events); // all player damage lands before hostile contact
   tickStatuses(s, events);
-  moveEnemies(s);
+  moveEnemies(s, events);
   moveBullets(s);
   hostileDamage(s, events);
   if (s.outcome) return events;

@@ -5,16 +5,17 @@ import { speedFactor } from './status';
 import type { Enemy, GameEvent, State } from './types';
 
 /** Lock the line toward the player and start a warning. */
-function tell(s: State, e: Enemy, dx: number, dy: number, ticks: number) {
+function tell(s: State, e: Enemy, dx: number, dy: number, ticks: number, events: GameEvent[]) {
   const d = Math.hypot(dx, dy) || 1;
   e.act = 'tell';
   e.actUntil = s.tick + ticks;
   e.dirX = dx / d;
   e.dirY = dy / d;
+  events.push({ type: 'tell', kind: e.kind });
 }
 
 /** Returns the signed share of a normal step to take toward the player. */
-function decide(s: State, e: Enemy): number {
+function decide(s: State, e: Enemy, events: GameEvent[]): number {
   const dx = s.player.x - e.x, dy = s.player.y - e.y;
   const d = Math.hypot(dx, dy);
   if (e.kind === 'flea') {
@@ -25,7 +26,7 @@ function decide(s: State, e: Enemy): number {
       e.act = 'walk';
       e.readyAt = s.tick + FLEA.rest;
     } else if (e.act === 'walk' && s.tick >= e.readyAt && d <= FLEA.range) {
-      tell(s, e, dx, dy, FLEA.crouch);
+      tell(s, e, dx, dy, FLEA.crouch, events);
     }
     return e.act === 'walk' ? 1 : 0;
   }
@@ -37,7 +38,7 @@ function decide(s: State, e: Enemy): number {
         vx: (e.dirX * SPITTER.shotSpeed) / TPS, vy: (e.dirY * SPITTER.shotSpeed) / TPS,
       });
     } else if (e.act === 'walk' && s.tick >= e.readyAt) {
-      tell(s, e, dx, dy, SPITTER.tell);
+      tell(s, e, dx, dy, SPITTER.tell, events);
       e.readyAt = s.tick + SPITTER.every;
     }
     if (e.act === 'tell') return 0;
@@ -49,7 +50,7 @@ function decide(s: State, e: Enemy): number {
 
 const committed = (e: Enemy) => e.kind === 'flea' && e.act !== 'walk';
 
-export function moveEnemies(s: State) {
+export function moveEnemies(s: State, events: GameEvent[]) {
   const p = s.player;
   for (const e of s.enemies) {
     const factor = speedFactor(s, e);
@@ -61,7 +62,7 @@ export function moveEnemies(s: State) {
       }
       continue;
     }
-    const toward = decide(s, e);
+    const toward = decide(s, e, events);
     if (e.act === 'dash') {
       const step = (FLEA.distance / FLEA.dash) * factor;
       e.x += e.dirX * step;

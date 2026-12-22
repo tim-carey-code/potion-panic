@@ -135,8 +135,9 @@ export type GameEvent =
   | { type: 'impact'; element: Element; x: number; y: number; r: number }
   | { type: 'chain'; size: number; reaction: Reaction['id'] }
   | { type: 'pop'; reaction: Reaction['id']; x: number; y: number; r: number; index: number; size: number }
-  | { type: 'kill'; x: number; y: number }
+  | { type: 'kill'; kind: EnemyKind; x: number; y: number }
   | { type: 'crack'; x: number; y: number }
+  | { type: 'tell'; kind: EnemyKind }
   | { type: 'pickup' }
   | { type: 'draft' }
   | { type: 'hurt' }

@@ -10,7 +10,7 @@ export function damageEnemy(s: State, e: Enemy, amount: number, events: GameEven
   s.kills++;
   s.score.kills += ENEMIES[e.kind].points;
   s.crystals.push({ id: s.nextId++, x: e.x, y: e.y, xp: ENEMIES[e.kind].xp, pulled: false });
-  events.push({ type: 'kill', x: e.x, y: e.y });
+  events.push({ type: 'kill', kind: e.kind, x: e.x, y: e.y });
 }
 
 /** Freeze unless the creature only just thawed. */
