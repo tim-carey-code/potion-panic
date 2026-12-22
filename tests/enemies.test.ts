@@ -63,21 +63,40 @@ describe('Cork Flea', () => {
     expect(until(s, () => e.act === 'tell')).toBeGreaterThanOrEqual(FLEA.rest);
   });
 
-  it('is not pushed off its line by a crowd', () => {
+  it.each([['first', 0], ['last', 6]])('is not pushed off its line by a crowd, listed %s', (_, place) => {
     const s = room();
     s.player.invuln = 1e9;
     const e = addEnemy(s, 160, 150, 1000, 'flea');
     until(s, () => e.act === 'tell');
     const y = e.y;
     for (let i = 0; i < 6; i++) addEnemy(s, e.x + (i % 3) * 5 - 5, e.y - 3 - Math.floor(i / 3) * 5, 1000);
-    s.enemies.push(...s.enemies.splice(0, 4)); // neighbours on both sides of it in the list
+    s.enemies.splice(place, 0, ...s.enemies.splice(s.enemies.indexOf(e), 1));
     const slope = e.dirY / e.dirX, x = e.x;
-    until(s, () => e.act === 'dash');
-    expect([e.x, e.y]).not.toEqual([x, y]); // the first dash step is already on the line
-    until(s, () => e.act === 'walk');
-    // The tick it stops, it walks once and may be nudged once.
-    expect(Math.abs(e.y - (y + slope * (e.x - x)))).toBeLessThan(3.5);
+    let off = 0;
+    until(s, () => {
+      if (e.act !== 'walk') off = Math.max(off, Math.abs(e.y - (y + slope * (e.x - x))));
+      return e.act === 'walk';
+    });
+    expect(off).toBeLessThan(0.01);
     expect(e.x - x).toBeGreaterThan(FLEA.distance - 5);
+  });
+
+  it('dashes a shorter way when chilled, and walks faster than a Gloop', () => {
+    const run = (chilled: boolean) => {
+      const s = room();
+      s.player.invuln = 1e9;
+      const e = addEnemy(s, 150, 150, 1000, 'flea');
+      until(s, () => e.act === 'tell');
+      if (chilled) e.chillUntil = 1e9;
+      const x = e.x;
+      until(s, () => e.act === 'walk');
+      return e.x - x;
+    };
+    expect(run(true)).toBeLessThan(run(false) * 0.9);
+    const s = room();
+    const e = addEnemy(s, 40, 150, 1000, 'flea');
+    for (let i = 0; i < 60; i++) step(s, idle);
+    expect(e.x - 40).toBeCloseTo(ENEMIES.flea.speed, 0);
   });
 
   it('stops at the wall', () => {
@@ -153,6 +172,18 @@ describe('Spitter', () => {
     expect(s.bullets).toHaveLength(0);
   });
 
+  it('one hit uses up one shot, and a body that lands with it takes the blame', () => {
+    const s = room();
+    const shot = (id: number) => ({ id, x: 240, y: 150, vx: 0, vy: 0 });
+    s.bullets = [shot(1), shot(2)];
+    step(s, idle);
+    expect(s.bullets).toHaveLength(1);
+    s.player.invuln = 0;
+    addEnemy(s, 240, 150, 1000);
+    step(s, idle);
+    expect(s.hurtBy).toBe('gloop');
+  });
+
   it('drops 2 XP', () => {
     const s = room();
     addEnemy(s, 100, 100, 1, 'spitter');
@@ -176,6 +207,14 @@ describe('Spitter', () => {
 });
 
 describe('the round', () => {
+  it('keeps the kind of a spawn that has to move to another vent', () => {
+    const s = room();
+    s.vents = [{ id: 1, kind: 'spitter', x: 240, y: 150, ticks: 1 }]; // the player stands on it
+    step(s, idle);
+    expect(s.enemies).toHaveLength(0);
+    expect(s.vents.map((v) => v.kind)).toEqual(['spitter']);
+  });
+
   it('gives nobody an attack in their first second, and more health by the minute', () => {
     const s = createState(3);
     const seen = new Set<number>();
