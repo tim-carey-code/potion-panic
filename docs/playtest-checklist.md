@@ -13,10 +13,14 @@ None of these can be passed by automated tests. Tick them only after a person ha
       room finishes with all five hearts, so it may be too easy.
 - [ ] Pacing: the scripted bot saw three drafts per run (45 s, about 1:30, about 2:30). Is that
       enough for a three-minute round?
-- [ ] Real phone, landscape (`npm run dev -- --host`, then open the printed address): move, aim
-      and Spark at the same time; buttons are reachable and do not hide the fight; text is legible.
-      Only emulated touch has been tested.
-- [ ] Small phone: cards and flask labels are readable. Portrait has no layout or rotate prompt yet.
-- [ ] Touch button transparency: vent warnings stay visible under Spark and Dash.
+- [ ] Real phone, landscape (`npm run dev -- --host`, then open the printed address): move, throw
+      and Spark; all three right-hand buttons are comfortable for one thumb. Tim, 2026-12-21,
+      iPhone 14 Pro: failed at c420a99 (did not fit, awkward). Changed since; needs a new try.
+- [ ] Self-aiming flask A feels helpful, and dragging it to aim by hand is discoverable.
+- [ ] The whole game is visible in iPhone Safari with its bars showing, and clear of the notch.
+- [ ] Holding a button never brings up the iPhone text magnifier or menu.
+- [ ] Small phone: cards and flask labels are readable.
+- [ ] Turning the phone upright shows the "turn your phone" screen, and turning back resumes.
+- [ ] Touch button transparency: vent warnings stay visible under the buttons.
 - [ ] Firefox and Safari.
 - [ ] Frame rate on a modest device.

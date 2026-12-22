@@ -14,8 +14,9 @@ npm run build      # type check and production build into dist/
 
 Controls: WASD/arrows move · mouse aim · left = flask A · right or E = flask B ·
 Space dash · 1/2/3 pick a card · Esc/P pause.
-Touch (landscape): drag the left half to move, the right half to aim and throw A, tap the right
-half to throw A at the nearest Gloop, plus Spark, Dash and pause buttons.
+Touch (landscape): left thumb anywhere on the left half moves · hold the big flask A button to
+throw at the nearest Gloop, or drag it to aim by hand · the smaller flask button picks its own
+target (white ring) · Dash and pause buttons. Held upright, a phone asks to be turned.
 
 Layout: `src/content/` holds the potion tables, `src/sim/` the fixed-tick rules with no Phaser
 import, and `src/client/` draws them.

@@ -4,10 +4,12 @@ import type { Input, State } from '../sim/types';
 
 /** Screen pixels. */
 const DEADZONE = 12;
-const AIM_FULL = 70;
-const TAP_MS = 300;
+/** Dragging further than this from where the throw button was pressed aims by hand. */
+const AIM_DEADZONE = 24;
+const AIM_FULL = 80;
+const KNOB_REACH = 38;
 
-interface Stick { id: number; x0: number; y0: number; dx: number; dy: number; at: number; dragged: boolean }
+interface Stick { id: number; x0: number; y0: number; dx: number; dy: number }
 
 /** Keyboard, mouse and touch sampled into the sim's input frame. */
 export function createInput(stage: HTMLElement, onPause: () => void, getState: () => State) {
@@ -15,17 +17,34 @@ export function createInput(stage: HTMLElement, onPause: () => void, getState: (
   const buttons = new Set<number>();
   // Presses shorter than a tick still count once.
   let latchA = false, latchB = false, latchDash = false;
-  let tapA = false;
-  let spark: { x: number; y: number } | undefined;
+  // A touch throw that was let go before the next tick still aims itself.
+  let autoA = false;
+  let sparkId: number | undefined;
   let moveStick: Stick | undefined, aimStick: Stick | undefined;
   const aim = { x: 300, y: 150 };
   const gameKeys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyE'];
 
+  const overlay = document.getElementById('touch')!;
+  const ring = document.getElementById('stick')!;
+  const knob = ring.querySelector('i')!;
+  const showTouch = () => {
+    document.getElementById('touch-a')!.classList.toggle('held', aimStick !== undefined);
+    document.getElementById('touch-b')!.classList.toggle('held', sparkId !== undefined);
+    ring.classList.toggle('held', moveStick !== undefined);
+    ring.style.left = moveStick ? `${moveStick.x0}px` : '';
+    ring.style.bottom = moveStick ? `${window.innerHeight - moveStick.y0}px` : '';
+    const d = moveStick ? Math.hypot(moveStick.dx, moveStick.dy) : 0;
+    const k = d > KNOB_REACH ? KNOB_REACH / d : 1;
+    knob.style.transform = moveStick ? `translate(${moveStick.dx * k}px, ${moveStick.dy * k}px)` : '';
+  };
+
   const clear = () => {
     keys.clear();
     buttons.clear();
-    latchA = latchB = latchDash = tapA = false;
-    spark = moveStick = aimStick = undefined;
+    latchA = latchB = latchDash = autoA = false;
+    sparkId = undefined;
+    moveStick = aimStick = undefined;
+    showTouch();
   };
   const point = (e: PointerEvent) => {
     if (e.pointerType === 'touch') return;
@@ -36,57 +55,64 @@ export function createInput(stage: HTMLElement, onPause: () => void, getState: (
   // Mouse events rather than pointer events: a second button held down fires no pointerdown.
   stage.addEventListener('mousedown', (e) => {
     if ((e.target as HTMLElement).closest('#menu')) return;
-    e.preventDefault(); // also keeps a touch button from taking the keyboard
-    if ((e.target as HTMLElement).closest('#touch')) return;
+    e.preventDefault();
     buttons.add(e.button);
     if (e.button === 0) latchA = true;
     if (e.button === 2) latchB = true;
   });
+  // A mouse click on a touch button must not take the keyboard.
+  overlay.addEventListener('mousedown', (e) => e.preventDefault());
   window.addEventListener('mouseup', (e) => buttons.delete(e.button));
   window.addEventListener('pointermove', point);
   window.addEventListener('pointerdown', point);
   stage.addEventListener('contextmenu', (e) => e.preventDefault());
   // A real mouse puts a hybrid laptop back into desktop mode.
-  const mouse = (e: PointerEvent) => { if (e.pointerType === 'mouse') stage.classList.remove('touch'); };
+  const mouse = (e: PointerEvent) => { if (e.pointerType === 'mouse') document.body.classList.remove('touch'); };
   window.addEventListener('pointermove', mouse);
   window.addEventListener('pointerdown', mouse);
 
-  // Touch: left half is a floating move stick, right half aims and throws flask A.
-  if (matchMedia('(pointer: coarse)').matches) stage.classList.add('touch');
-  stage.addEventListener('pointerdown', (e) => {
+  // Touch: the left half of the screen, side bars included, is a floating move stick. On the right
+  // the throw button aims itself, or by hand when dragged. A near miss counts as the throw button.
+  if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
+  const inMenu = (e: Event) => (e.target as HTMLElement).closest('#menu, #rotate') !== null;
+  // iPhone Safari starts its text magnifier on a long press unless touchstart itself is prevented.
+  window.addEventListener('touchstart', (e) => { if (!inMenu(e) && e.cancelable) e.preventDefault(); }, { passive: false });
+  window.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'touch') return;
-    stage.classList.add('touch');
-    if ((e.target as HTMLElement).closest('#menu')) return;
+    document.body.classList.add('touch');
+    // Nothing is held while a menu is up, including beside it.
+    if (inMenu(e) || !document.getElementById('menu')!.hidden) return;
     // Also stops the browser inventing mouse events, which would throw flask A.
     e.preventDefault();
-    const button = (e.target as HTMLElement).closest('#touch button');
-    if (button) {
-      if (button.id === 'touch-dash') latchDash = true;
-      if (button.id === 'touch-pause') onPause();
-      if (button.id === 'touch-spark') {
-        spark = sparkTarget(getState());
-        latchB = spark !== undefined;
+    const button = (e.target as HTMLElement).closest('#touch button')?.id;
+    if (button === 'touch-pause') return onPause();
+    if (button === 'touch-dash') { latchDash = true; return; }
+    if (button === 'touch-b') {
+      sparkId = e.pointerId;
+      latchB = true;
+    } else {
+      const stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0 };
+      if (!button && e.clientX < window.innerWidth / 2) moveStick ??= stick;
+      else if (!aimStick) {
+        aimStick = stick;
+        latchA = autoA = true;
       }
-      return;
     }
-    const box = stage.getBoundingClientRect();
-    const stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0, at: e.timeStamp, dragged: false };
-    if (e.clientX < box.left + box.width / 2) moveStick ??= stick;
-    else aimStick ??= stick;
+    showTouch();
   });
   window.addEventListener('pointermove', (e) => {
     for (const stick of [moveStick, aimStick]) {
       if (stick?.id !== e.pointerId) continue;
       stick.dx = e.clientX - stick.x0;
       stick.dy = e.clientY - stick.y0;
-      if (Math.hypot(stick.dx, stick.dy) > DEADZONE) stick.dragged = true;
+      showTouch();
     }
   });
   const lift = (e: PointerEvent) => {
     if (moveStick?.id === e.pointerId) moveStick = undefined;
-    if (aimStick?.id !== e.pointerId) return;
-    if (e.type === 'pointerup' && !aimStick.dragged && e.timeStamp - aimStick.at < TAP_MS) tapA = true;
-    aimStick = undefined;
+    if (aimStick?.id === e.pointerId) aimStick = undefined;
+    if (sparkId === e.pointerId) sparkId = undefined;
+    showTouch();
   };
   window.addEventListener('pointerup', lift);
   window.addEventListener('pointercancel', lift);
@@ -121,43 +147,41 @@ export function createInput(stage: HTMLElement, onPause: () => void, getState: (
   return {
     aim,
     clear,
-    /** True while the right thumb is dragging an aim. */
-    get aiming() { return aimStick?.dragged === true; },
+    /** True while the throw button is held, so the landing circle shows. */
+    get aiming() { return aimStick !== undefined; },
     sample(): Input {
       const p = getState().player;
       let moveX = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft');
       let moveY = held('KeyS', 'ArrowDown') - held('KeyW', 'ArrowUp');
-      if (moveStick?.dragged && Math.hypot(moveStick.dx, moveStick.dy) > DEADZONE) {
+      if (moveStick && Math.hypot(moveStick.dx, moveStick.dy) > DEADZONE) {
         moveX = moveStick.dx;
         moveY = moveStick.dy;
       }
-      let dragging = false;
-      if (aimStick?.dragged) {
-        const d = Math.hypot(aimStick.dx, aimStick.dy);
-        if (d > DEADZONE) {
-          const reach = PLAYER.reach * Math.min(1, d / AIM_FULL);
-          aim.x = p.x + (aimStick.dx / d) * reach;
-          aim.y = p.y + (aimStick.dy / d) * reach;
-          dragging = true;
-        }
-      }
-      if (tapA) {
+      const d = aimStick ? Math.hypot(aimStick.dx, aimStick.dy) : 0;
+      if (aimStick && d > AIM_DEADZONE) {
+        const reach = PLAYER.reach * Math.min(1, d / AIM_FULL);
+        aim.x = p.x + (aimStick.dx / d) * reach;
+        aim.y = p.y + (aimStick.dy / d) * reach;
+      } else if (aimStick || autoA) {
         const target = nearestEnemy(getState()) ?? { x: p.x + p.faceX * 60, y: p.y + p.faceY * 60 };
         aim.x = target.x;
         aim.y = target.y;
       }
+      // On touch, flask B always picks its own target; with none, it stays unthrown.
+      const touchB = document.body.classList.contains('touch') && (sparkId !== undefined || latchB);
+      const spark = touchB ? sparkTarget(getState()) : undefined;
+      if (touchB) latchB = spark !== undefined;
       const frame: Input = {
         moveX,
         moveY,
         aimX: aim.x,
         aimY: aim.y,
-        fireA: latchA || tapA || dragging || buttons.has(0),
+        fireA: latchA || aimStick !== undefined || buttons.has(0),
         fireB: latchB || buttons.has(2) || keys.has('KeyE'),
         dash: latchDash,
         sparkAim: spark,
       };
-      latchA = latchB = latchDash = tapA = false;
-      spark = undefined;
+      latchA = latchB = latchDash = autoA = false;
       return frame;
     },
   };
