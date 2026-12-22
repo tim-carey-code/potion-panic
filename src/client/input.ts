@@ -7,13 +7,20 @@ const DEADZONE = 12;
 /** Dragging further than this from where the throw button was pressed aims by hand. */
 const AIM_DEADZONE = 18;
 const AIM_FULL = 80;
-/** A press waits this long for a drag before it aims itself, so aiming by hand wastes no throw. */
+/**
+ * The first throw of a press waits this long for a drag to start, then until the thumb has rested,
+ * so it goes where the thumb ends up. A thumb that never rests throws after the longest wait.
+ */
 const AIM_WAIT_MS = 110;
+const AIM_REST_MS = 80;
+const AIM_LONGEST_MS = 500;
+/** Smaller movements count as resting. */
+const AIM_JITTER = 3;
 const KNOB_REACH = 38;
 
 interface Stick { id: number; x0: number; y0: number; dx: number; dy: number }
 /** Once dragged, a press stays manual (`hand` is the last clear direction) until it is let go. */
-interface AimStick extends Stick { at: number; hand?: { dx: number; dy: number }; fired: boolean }
+interface AimStick extends Stick { at: number; restX: number; restY: number; restAt: number; hand?: { dx: number; dy: number }; fired: boolean }
 
 /** Keyboard, mouse and touch sampled into the sim's input frame. */
 export function createInput(stage: HTMLElement, onPause: () => void, getState: () => State) {
@@ -110,7 +117,7 @@ export function createInput(stage: HTMLElement, onPause: () => void, getState: (
     } else {
       const stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0 };
       if (!button && e.clientX < window.innerWidth / 2) moveStick ??= stick;
-      else aimStick ??= { ...stick, at: performance.now(), fired: false };
+      else aimStick ??= { ...stick, at: performance.now(), restX: 0, restY: 0, restAt: performance.now(), fired: false };
     }
     showTouch();
   });
@@ -121,7 +128,13 @@ export function createInput(stage: HTMLElement, onPause: () => void, getState: (
       stick.dy = e.clientY - stick.y0;
       showTouch();
     }
-    if (aimStick && Math.hypot(aimStick.dx, aimStick.dy) > AIM_DEADZONE) aimStick.hand = { dx: aimStick.dx, dy: aimStick.dy };
+    if (!aimStick) return;
+    if (Math.hypot(aimStick.dx - aimStick.restX, aimStick.dy - aimStick.restY) > AIM_JITTER) {
+      aimStick.restX = aimStick.dx;
+      aimStick.restY = aimStick.dy;
+      aimStick.restAt = performance.now();
+    }
+    if (Math.hypot(aimStick.dx, aimStick.dy) > AIM_DEADZONE) aimStick.hand = { dx: aimStick.dx, dy: aimStick.dy };
   });
   const lift = (e: PointerEvent) => {
     if (moveStick?.id === e.pointerId) moveStick = undefined;
@@ -176,8 +189,11 @@ export function createInput(stage: HTMLElement, onPause: () => void, getState: (
         moveY = moveStick.dy;
       }
       const press = aimStick ?? tapped;
-      const throwing = tapped !== undefined || (aimStick !== undefined && (aimStick.hand !== undefined || performance.now() - aimStick.at >= AIM_WAIT_MS));
-      if (aimStick && throwing) aimStick.fired = true;
+      if (aimStick && !aimStick.fired) {
+        const now = performance.now(), age = now - aimStick.at;
+        aimStick.fired = age >= AIM_LONGEST_MS || (age >= AIM_WAIT_MS && now - aimStick.restAt >= AIM_REST_MS);
+      }
+      const throwing = tapped !== undefined || aimStick?.fired === true;
       if (press?.hand) {
         const { dx, dy } = press.hand;
         const d = Math.hypot(dx, dy);
