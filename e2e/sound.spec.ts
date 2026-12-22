@@ -44,3 +44,26 @@ test('sound can be turned off from the pause menu or with M, and stays off', asy
   await expect(page.getByRole('button', { name: 'Sound: on' })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('the end jingle plays once, not for as long as the results are up', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as any, make = AudioContext.prototype.createOscillator;
+    w.oscillators = 0;
+    AudioContext.prototype.createOscillator = function () { w.oscillators++; return make.call(this); };
+  });
+  await page.goto('/?seed=1');
+  await page.waitForFunction(() => (window as any).game?.scene.getScene('play')?.state?.tick > 5);
+  await page.mouse.click(600, 300);
+  await page.waitForFunction(() => (window as any).oscillators > 0);
+  await page.evaluate(() => {
+    const s = (window as any).game.scene.getScene('play').state;
+    s.player.hearts = 1;
+    s.bullets = [{ id: 9001, x: s.player.x, y: s.player.y, vx: 0, vy: 0 }];
+  });
+  await expect(page.locator('#versus')).toBeVisible();
+  const count = () => page.evaluate(() => (window as any).oscillators);
+  const before = await count();
+  expect(before).toBeLessThan(20);
+  await page.waitForTimeout(500);
+  expect(await count()).toBe(before);
+});

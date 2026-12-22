@@ -107,7 +107,7 @@ export default class GameScene extends Phaser.Scene {
     }
     // At most five catch-up steps; anything longer is dropped, not simulated.
     this.accumulator = Math.min(this.accumulator + delta, STEP_MS * 5);
-    while (this.accumulator >= STEP_MS && !this.state.draft) {
+    while (this.accumulator >= STEP_MS && !this.state.draft && !this.state.outcome) {
       this.accumulator -= STEP_MS;
       const events = step(this.state, this.controls.sample());
       for (const event of events) this.react(event);
