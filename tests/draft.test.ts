@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sec } from '../src/sim/constants';
+import { DRAFT, sec } from '../src/sim/constants';
 import { chooseCard, draftCost, isLegal, maybeDraft, parseCard, rerollDraft, skipDraft } from '../src/sim/draft';
 import { nextRandom } from '../src/sim/rng';
 import { addEnemy, createState, step, totalScore } from '../src/sim/sim';
@@ -14,6 +14,18 @@ function open(s: State) {
 }
 
 describe('drafts', () => {
+  it('opens none in the last seconds, and leaves the XP for the score', () => {
+    const s = createState(1);
+    s.xp = 999;
+    s.tick = DRAFT.lastAt + 1;
+    maybeDraft(s, []);
+    expect(s.draft).toBeNull();
+    expect(s.xp).toBe(999);
+    s.tick = DRAFT.lastAt;
+    maybeDraft(s, []);
+    expect(s.draft).not.toBeNull();
+  });
+
   it('opens with Wide Mouth, Bounce on B and Running Shoes, then grants one reroll', () => {
     const s = createState(1);
     expect(open(s)).toEqual(['wide', 'bounce:1', 'shoes']);

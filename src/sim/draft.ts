@@ -99,7 +99,7 @@ function deal(s: State): string[] {
 
 /** Open a draft when there is enough XP, or at 45 s for the first one. */
 export function maybeDraft(s: State, events: GameEvent[]) {
-  if (s.draft) return;
+  if (s.draft || s.tick > DRAFT.lastAt) return;
   const timedOut = s.draftsTaken === 0 && s.tick >= DRAFT.firstFallback;
   if (s.xp < draftCost(s) && !timedOut) return;
   s.xp = Math.max(0, s.xp - draftCost(s));

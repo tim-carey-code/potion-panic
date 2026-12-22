@@ -45,6 +45,6 @@ export const SCHEDULE = [
   { from: LAST_CALL, rate: 3.0, cap: 40, fleas: 0.45, spitters: 4, crabs: 3 },
 ];
 
-export const DRAFT = { firstCost: 12, costStep: 6, firstFallback: sec(45), maxRank: 2 };
+export const DRAFT = { /** None open this close to the end: the card would hardly be used. */ lastAt: ROUND_TICKS - sec(12), firstCost: 12, costStep: 6, firstFallback: sec(45), maxRank: 2 };
 
 export const CRYSTAL = { reach: 36, speed: 220 };

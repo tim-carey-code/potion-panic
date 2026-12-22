@@ -9,6 +9,7 @@ import { VENTS, aimPoint, createState, makePotion, step, totalScore } from '../s
 import type { Element, EnemyKind, GameEvent, Patch, State } from '../sim/types';
 import { speedFactor } from '../sim/status';
 import { makeTextures } from './art';
+import { loadBest, saveBest } from './best';
 import { SYMBOL, cardText, recipe } from './cards';
 import { createInput } from './input';
 import { createSound } from './sound';
@@ -40,6 +41,7 @@ export default class GameScene extends Phaser.Scene {
   /** Health last drawn, and how long to stay white after losing some. */
   private struck = new Map<number, { hp: number; flash: number }>();
   private freeze = 0;
+  private best = loadBest();
   private sfx = createSound();
   private calm = matchMedia('(prefers-reduced-motion: reduce)');
   private accumulator = 0;
@@ -83,6 +85,7 @@ export default class GameScene extends Phaser.Scene {
     this.bits = [];
     this.struck.clear();
     this.freeze = 0;
+    this.best = loadBest();
     this.accumulator = 0;
     this.paused = false;
     this.menuDelay = 0;
@@ -202,13 +205,19 @@ export default class GameScene extends Phaser.Scene {
     const s = this.state;
     const passed = s.outcome === 'passed';
     const seconds = Math.floor(s.tick / TPS);
+    const score = totalScore(s);
+    const old = saveBest({ score, chain: s.bestChain });
+    const beaten = score > old.score;
+    const versus = beaten ? (old.score ? `New best! Up ${score - old.score}` : 'Your first score to beat')
+      : `Best ${old.score} · ${old.score - score} short`;
     this.showMenu(
       `<h1>${passed ? 'Passed' : 'Out of hearts'}</h1>
        <p>${passed ? 'You survived three minutes.' : `${s.hurtBy === 'shot' ? "A Spitter's shot" : `A ${ENEMIES[s.hurtBy ?? 'gloop'].name}`} got you at ${seconds} s.`}</p>
-       <p>Longest chain: <strong id="best">${s.bestChain}</strong> · Chains: ${s.chainsTriggered}</p>
+       <p class="total">${score}</p>
+       <p id="versus"${beaten ? ' class="beaten"' : ''}>${versus}</p>
+       <p>Longest chain: <strong id="best">${s.bestChain}</strong>${s.bestChain > old.chain && old.chain ? ' (new best)' : ''} · Chains: ${s.chainsTriggered}</p>
        <p>${recipe(s.flasks[0])} · ${recipe(s.flasks[1])}</p>
-       <p>Kills ${s.score.kills} + chains ${s.score.chains} + hearts ${s.score.hearts} + skips ${s.score.skips} + crystals ${s.score.xp} = ${totalScore(s)}</p>
-       <p>Seed ${s.seed}</p>`,
+       <p class="small">Kills ${s.score.kills} + chains ${s.score.chains} + hearts ${s.score.hearts} + skips ${s.score.skips} + crystals ${s.score.xp} · Seed ${s.seed}</p>`,
       [['Retry', () => this.restart(newSeed())], ['Same seed', () => this.restart(s.seed)]],
     );
     el('menu').dataset.guard = '';
@@ -483,6 +492,7 @@ export default class GameScene extends Phaser.Scene {
     el('timer').classList.toggle('last-call', s.tick >= LAST_CALL);
     el('last-call').hidden = s.tick < LAST_CALL || s.tick > LAST_CALL + 2.5 * TPS;
     text('score', String(totalScore(s)));
+    el('score').classList.toggle('beaten', this.best.score > 0 && totalScore(s) > this.best.score);
     const touch = onTouch();
     text('xp', `XP ${s.xp}/${draftCost(s)}`);
     const [a, b] = s.flasks;

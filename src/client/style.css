@@ -25,6 +25,9 @@ body { display: grid; place-items: center; height: 100vh; height: 100dvh; touch-
 #menu[hidden] { display: none; }
 #menu h1 { margin: 0; font-size: 5cqw; color: #ffd84a; }
 #menu p { margin: 0; }
+#menu .total { font-size: 4.4cqw; line-height: 1; }
+#menu .small { font-size: 1.7cqw; }
+.beaten { color: #8ce84d; }
 #menu button { font: inherit; min-height: 44px; min-width: 44px; padding: 0.5cqw 2cqw; background: #7746b8; color: #fff0cf; border: 2px solid #fff0cf; cursor: pointer; }
 #menu button:focus-visible { outline: 3px solid #ffd84a; outline-offset: 2px; }
 #menu .row { display: flex; gap: 1cqw; }
