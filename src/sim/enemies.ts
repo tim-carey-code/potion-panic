@@ -10,11 +10,13 @@ import type { Enemy, GameEvent, State } from './types';
  */
 function ahead(s: State, e: Enemy, seconds: number) {
   const { x, y, vx, vy } = s.player;
-  const d = Math.hypot(e.x - x, e.y - y) || 1;
-  const closing = (vx * (e.x - x) + vy * (e.y - y)) / d;
-  if (closing > 0) seconds = Math.min(seconds, d / closing / 2);
   const spot = { x: x + vx * seconds, y: y + vy * seconds };
   clampFloor(spot, PLAYER.radius);
+  const d = Math.hypot(e.x - x, e.y - y) || 1;
+  const along = ((spot.x - x) * (e.x - x) + (spot.y - y) * (e.y - y)) / d;
+  const keep = along > d / 2 ? d / 2 / along : 1;
+  spot.x = x + (spot.x - x) * keep;
+  spot.y = y + (spot.y - y) * keep;
   return spot;
 }
 const leads = (e: Enemy) => e.id % 2 === 1;

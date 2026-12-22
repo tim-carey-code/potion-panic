@@ -17,7 +17,7 @@ An independent review then found, and these commits fixed: the end jingle repeat
 results were up, monsters turning their back on a player walking straight at them, and thin tests.
 
 Difficulty now, from `PROBE=1 npx vitest run scripts/probe.test.ts` (60 seeds each): a bot reacting after
-0.2 s passes 60, after 0.3 s 59, after 0.4 s 38, and one that never throws passes 0. The reviewer's own
+0.2 s passes 60, after 0.3 s 60, after 0.4 s 37, and one that never throws passes 1. The reviewer's own
 bot, before the last fixes, found the game harder (59, 46 and 20), so trust the direction and not the numbers.
 
 Not tried: Mop Mimics, heart drops, music, new art.

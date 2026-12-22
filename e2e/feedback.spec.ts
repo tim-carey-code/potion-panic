@@ -85,14 +85,14 @@ test('reduced motion turns off the shake, flashes and freeze', async ({ page }) 
 test('the chain label keeps off the player, even for a pop by the wall', async ({ page }) => {
   await page.goto('/?seed=1');
   await ready(page);
-  for (const [x, y, popX] of [[150, 150, 30], [240, 60, 240], [330, 250, 450]]) {
-    const clear = await page.evaluate(([x, y, popX]) => {
+  for (const [x, y, popX, popY] of [[150, 150, 30, 156], [240, 60, 240, 66], [330, 250, 450, 256], [240, 55, 240, 38]]) {
+    const clear = await page.evaluate(([x, y, popX, popY]) => {
       const g = (window as any).game.scene.getScene('play');
       Object.assign(g.state.player, { x, y });
-      g.react({ type: 'pop', reaction: 'conductor', x: popX, y: y + 6, r: 30, index: 11, size: 12 });
+      g.react({ type: 'pop', reaction: 'conductor', x: popX, y: popY, r: 30, index: 11, size: 12 });
       const box = document.getElementById('chain')!.getBoundingClientRect(), px = x * 2, py = y * 2;
       return box.right < px - 10 || box.left > px + 10 || box.bottom < py - 16 || box.top > py + 10;
-    }, [x, y, popX]);
+    }, [x, y, popX, popY]);
     expect(clear, `player ${x},${y}`).toBe(true);
   }
 });

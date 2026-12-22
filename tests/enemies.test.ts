@@ -337,6 +337,20 @@ describe('the round', () => {
     }
   });
 
+  it('never marks a line away from the player, even one sliding along a wall', () => {
+    for (let x = 30; x <= 450; x += 30) for (const y of [45, 60, 80, 220, 240, 255]) for (let k = 0; k < 8; k++) for (let a = 0; a < 8; a++) {
+      const s = room();
+      Object.assign(s.player, { x, y, invuln: 1e9 });
+      const ex = x + Math.cos(a * Math.PI / 4) * 50, ey = y + Math.sin(a * Math.PI / 4) * 50;
+      if (ex < 30 || ex > 450 || ey < 52 || ey > 248) continue;
+      const e = addEnemy(s, ex, ey, 1000, 'flea');
+      e.readyAt = 0;
+      step(s, { ...idle, moveX: Math.cos(k * Math.PI / 4), moveY: Math.sin(k * Math.PI / 4) });
+      expect(e.act).toBe('tell');
+      expect(e.dirX * (s.player.x - e.x) + e.dirY * (s.player.y - e.y), `${x},${y} walk ${k} flea ${a}`).toBeGreaterThan(0);
+    }
+  });
+
   it('every other walker cuts the corner, and everything stays direct against someone standing', () => {
     const climb = (id: number, moveY: number) => {
       const s = room();

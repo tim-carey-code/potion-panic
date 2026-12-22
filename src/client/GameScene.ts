@@ -267,7 +267,7 @@ export default class GameScene extends Phaser.Scene {
         label.style.left = `${left / 4.8}%`;
         // Never on top of the player, who has to see what is coming.
         const { x, y } = this.state.player;
-        const covers = Math.abs(left - x) < (label.offsetWidth / el('stage').clientWidth) * 240 + 10 && event.y > y - 14 && event.y < y + 40;
+        const covers = Math.abs(left - x) < (label.offsetWidth / el('stage').clientWidth) * 240 + 10 && Math.max(event.y, 65) > y - 14 && Math.max(event.y, 65) < y + 40;
         const top = !covers ? event.y : y > 90 ? y - 16 : y + 42;
         label.style.top = `${Math.max(top, 65) / 2.7}%`;
         this.chainTimer = 1200;
