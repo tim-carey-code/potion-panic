@@ -10,6 +10,8 @@ const game = new Phaser.Game({
   backgroundColor: '#201B38',
   pixelArt: true,
   scale: { mode: Phaser.Scale.FIT },
+  // Sound comes from sound.ts; Phaser would open a second, idle audio device.
+  audio: { noAudio: true },
   scene: [GameScene],
 });
 

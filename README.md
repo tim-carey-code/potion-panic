@@ -10,6 +10,7 @@ npm run dev        # http://localhost:5317  (add ?seed=1234 to repeat a room)
 npm test           # simulation tests
 npm run test:e2e   # browser tests (uses /usr/bin/chromium if present)
 node scripts/play.mjs 1,2,3 test-results/play [touch]   # a bot plays; needs `npx vite --port 5400`
+PROBE=1 npx vitest run scripts/probe.test.ts   # how often bots of different speeds pass
 npm run build      # type check and production build into dist/
 ```
 

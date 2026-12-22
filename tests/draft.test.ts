@@ -21,6 +21,7 @@ describe('drafts', () => {
     maybeDraft(s, []);
     expect(s.draft).toBeNull();
     expect(s.xp).toBe(999);
+    expect(DRAFT.lastAt).toBe(sec(168));
     s.tick = DRAFT.lastAt;
     maybeDraft(s, []);
     expect(s.draft).not.toBeNull();

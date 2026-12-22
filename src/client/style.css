@@ -17,6 +17,9 @@ body { display: grid; place-items: center; height: 100vh; height: 100dvh; touch-
 #chain { left: 0; font-weight: bold; font-size: 3.6cqw; color: #ffd84a; text-shadow: 0.3cqw 0.3cqw 0 #201b38; transform: translate(-50%, -120%); white-space: nowrap; }
 #chain.small { font-size: 2.6cqw; }
 #timer.last-call { color: #ff6942; }
+#toast { position: absolute; right: 2%; bottom: 3%; font-size: max(2cqw, 12px); background: #201b38; padding: 0.4cqw 1.2cqw; pointer-events: none; }
+#toast:empty { display: none; }
+body.touch #toast { right: auto; left: 2%; }
 #last-call { position: absolute; left: 50%; top: 17%; transform: translateX(-50%); text-align: center; font-weight: bold; font-size: 4.4cqw; color: #ff6942; text-shadow: 0.3cqw 0.3cqw 0 #201b38; pointer-events: none; white-space: nowrap; }
 #last-call[hidden] { display: none; }
 #last-call small { display: block; font-size: 2cqw; color: #fff0cf; }

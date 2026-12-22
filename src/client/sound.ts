@@ -6,7 +6,7 @@ export type Cue =
   | 'fleaTell' | 'spitterTell' | 'lastCall' | 'passed' | 'lost';
 
 /** Shortest gap between two of the same cue, in seconds, so a crowd does not become a buzz. */
-const GAP: Partial<Record<Cue, number>> = { splash: 0.05, pop: 0.03, kill: 0.05, pickup: 0.04, fleaTell: 0.12, spitterTell: 0.12 };
+const GAP: Partial<Record<Cue, number>> = { splash: 0.05, pop: 0.03, kill: 0.05, crack: 0.05, pickup: 0.04, fleaTell: 0.12, spitterTell: 0.12 };
 const MUTE_KEY = 'potion-panic.muted';
 
 let noise: AudioBuffer | undefined;

@@ -41,6 +41,7 @@ export default class GameScene extends Phaser.Scene {
   /** Health last drawn, and how long to stay white after losing some. */
   private struck = new Map<number, { hp: number; flash: number }>();
   private freeze = 0;
+  private toastTimer = 0;
   private best = loadBest();
   private sfx = createSound();
   private calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -208,8 +209,9 @@ export default class GameScene extends Phaser.Scene {
     const score = totalScore(s);
     const old = saveBest({ score, chain: s.bestChain });
     const beaten = score > old.score;
+    const short = old.score - score;
     const versus = beaten ? (old.score ? `New best! Up ${score - old.score}` : 'Your first score to beat')
-      : `Best ${old.score} · ${old.score - score} short`;
+      : short ? `Best ${old.score} · ${short} short` : score ? 'Level with your best' : 'No points this time';
     this.showMenu(
       `<h1>${passed ? 'Passed' : 'Out of hearts'}</h1>
        <p>${passed ? 'You survived three minutes.' : `${s.hurtBy === 'shot' ? "A Spitter's shot" : `A ${ENEMIES[s.hurtBy ?? 'gloop'].name}`} got you at ${seconds} s.`}</p>
@@ -225,6 +227,9 @@ export default class GameScene extends Phaser.Scene {
 
   private toggleSound() {
     this.sfx.toggle();
+    el('toast').textContent = this.soundLabel();
+    clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => { el('toast').textContent = ''; }, 1200);
     const button = document.getElementById('sound');
     if (button) button.textContent = this.soundLabel();
   }
@@ -257,13 +262,14 @@ export default class GameScene extends Phaser.Scene {
       if (event.index === event.size - 1 && event.size > 1) {
         const label = el('chain');
         label.textContent = `${event.size}× ${reaction.name.toUpperCase()}!`;
-        label.style.left = `${Phaser.Math.Clamp(event.x, 90, 390) / 4.8}%`;
+        label.classList.toggle('small', event.size < SHAKE_CHAIN);
+        const left = Phaser.Math.Clamp(event.x, 90, 390);
+        label.style.left = `${left / 4.8}%`;
         // Never on top of the player, who has to see what is coming.
         const { x, y } = this.state.player;
-        const covers = Math.abs(event.x - x) < 100 && event.y > y - 14 && event.y < y + 40;
+        const covers = Math.abs(left - x) < (label.offsetWidth / el('stage').clientWidth) * 240 + 10 && event.y > y - 14 && event.y < y + 40;
         const top = !covers ? event.y : y > 90 ? y - 16 : y + 42;
         label.style.top = `${Math.max(top, 65) / 2.7}%`;
-        label.classList.toggle('small', event.size < SHAKE_CHAIN);
         this.chainTimer = 1200;
       }
     }
@@ -273,7 +279,7 @@ export default class GameScene extends Phaser.Scene {
       this.effects.push({ x, y, r: 26, color: FIRE, life: 220 });
       if (this.calm.matches) return;
       this.cameras.main.flash(120, 255, 105, 66);
-      this.cameras.main.shake(180, 0.008);
+      this.cameras.main.shake(180, 0.008, true); // over any chain shake
       this.freeze = HURT_FREEZE_MS;
     }
   }
@@ -388,7 +394,7 @@ export default class GameScene extends Phaser.Scene {
         : e.act === 'dash' ? [0.8, 1.2] : [1 + squash, 1 - squash];
       if (e.kind === 'crab') sprite.setTexture(e.shell ? 'crab' : 'cracked');
       const last = this.struck.get(e.id) ?? { hp: e.hp, flash: 0 };
-      last.flash = e.hp < last.hp ? 80 : last.flash - delta;
+      last.flash = e.hp < last.hp && !this.calm.matches ? 80 : last.flash - delta;
       last.hp = e.hp;
       this.struck.set(e.id, last);
       if (telling) this.drawTell(e);
@@ -527,7 +533,7 @@ export default class GameScene extends Phaser.Scene {
     const linked = fuel.some((q, i) => fuel.slice(i + 1).some((r) => touching(q, r)));
     const thing = a.element === 'slime' ? 'goo' : ELEMENTS[a.element].name.toLowerCase();
     let hint = '';
-    if (s.bestChain < 2 && !s.outcome) {
+    if (s.bestChain < 2 && !s.outcome && el('last-call').hidden) {
       const spark = touch ? `Tap ${ELEMENTS[b.element].name}` : 'Right button or E';
       if (linked) hint = `${SYMBOL[b.element]} ${a.element === 'slime' && b.element === 'lightning' ? 'Spark the goo' : 'Set it off'}! ${spark}`;
       else if (!this.threwA) {

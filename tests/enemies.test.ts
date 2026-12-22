@@ -323,6 +323,80 @@ describe('the round', () => {
     }
   });
 
+  it.each([['flea', 100], ['spitter', 101], ['gloop', 101]] as const)('a %s is not fooled into turning its back on someone walking at it', (kind, id) => {
+    for (const gap of [25, 45, 65, 90, 115]) {
+      const s = room();
+      s.player.invuln = 1e9;
+      s.passives.shoes = 2;
+      const e = addEnemy(s, 240 - gap, 150, 1000, kind);
+      Object.assign(e, { id, readyAt: 0 });
+      step(s, { ...idle, moveX: -1 });
+      if (kind === 'gloop') expect(e.x, `${gap} px`).toBeGreaterThan(240 - gap);
+      else if (e.act === 'tell') expect(e.dirX, `${gap} px`).toBeGreaterThan(0.9);
+      else expect(kind === 'flea' && gap > FLEA.range).toBe(true);
+    }
+  });
+
+  it('every other walker cuts the corner, and everything stays direct against someone standing', () => {
+    const climb = (id: number, moveY: number) => {
+      const s = room();
+      const e = addEnemy(s, 80, 150, 1000);
+      e.id = id;
+      for (let i = 0; i < 30; i++) step(s, { ...idle, moveY });
+      return 150 - e.y;
+    };
+    expect(climb(101, -1)).toBeGreaterThan(climb(100, -1) + 2);
+    expect(climb(101, 0)).toBe(0);
+  });
+
+  it('aims at the wall, not through it', () => {
+    const s = room();
+    Object.assign(s.player, { y: 50, invuln: 1e9 });
+    const e = addEnemy(s, 170, 50, 1000, 'flea');
+    e.readyAt = 0;
+    step(s, { ...idle, moveY: -1 });
+    expect(e.act).toBe('tell');
+    expect(e.dirY).toBeGreaterThan(-0.12);
+  });
+
+  it('last call keeps to one side when the player stands by the other', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const s = createState(seed);
+      Object.assign(s, { tick: LAST_CALL, spawnBudget: 6, groupSize: 6 });
+      Object.assign(s.player, { x: 30, y: 150 });
+      step(s, idle);
+      expect(s.vents).toHaveLength(6);
+      for (const v of s.vents) expect(Math.hypot(v.x - s.player.x, v.y - s.player.y)).toBeGreaterThan(60);
+      expect(s.groupSize % 2).toBe(0);
+      expect(s.groupSize).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it('reports each warning and each cracked shell once, for the sounds', () => {
+    const s = room();
+    s.player.invuln = 1e9;
+    addEnemy(s, 150, 150, 1000, 'flea').readyAt = 0;
+    expect(step(s, idle).filter((e) => e.type === 'tell')).toEqual([{ type: 'tell', kind: 'flea' }]);
+    expect(step(s, idle).filter((e) => e.type === 'tell')).toEqual([]);
+    addEnemy(s, 100, 100, 1000, 'crab');
+    drop(s, 'slime', 100, 100);
+    expect(drop(s, 'lightning', 100, 100).filter((e) => e.type === 'crack')).toHaveLength(1);
+    drop(s, 'slime', 100, 100);
+    expect(drop(s, 'lightning', 100, 100).filter((e) => e.type === 'crack')).toHaveLength(0);
+  });
+
+  it('opens with one, two, then three Gloops', () => {
+    const s = createState(1);
+    const seen = new Set<number>();
+    const at: number[] = [];
+    while (s.tick < sec(24)) {
+      s.player.invuln = 2;
+      step(s, idle);
+      for (const e of s.enemies) if (!seen.has(e.id)) { seen.add(e.id); at.push(Math.floor(s.tick / 60)); }
+    }
+    expect(at).toEqual([0, 7, 7, 16, 16, 16]);
+  });
+
   it('cannot be won by running from everything and never throwing', () => {
     for (let seed = 1; seed <= 10; seed++) {
       const s = createState(seed);

@@ -4,5 +4,5 @@ export default defineConfig({
   base: './',
   server: { port: 5317 },
   preview: { port: 5318 },
-  test: { include: ['tests/**/*.test.ts'] },
+  test: { include: ['tests/**/*.test.ts', 'scripts/**/*.test.ts'] },
 });
