@@ -46,12 +46,12 @@ Flask A starts as **Slime Bomb**. Flask B starts as **Lightning Bolt**. Each has
 | Action | Keyboard and mouse | Landscape touch |
 |---|---|---|
 | Move | WASD or arrows, normalized diagonals | Floating left stick |
-| Throw A | Hold left button | Drag right stick to aim and throw, release to stop |
-| Throw B | Hold right button or E | Tap large spark button to fire at the best linked patch |
-| Dash | Space | Dash button beside left stick |
+| Throw A | Hold left button | Hold the large flask A button to throw at the nearest enemy, drag it to aim by hand, release to stop |
+| Throw B | Hold right button or E | Tap or hold the flask B button beside it to fire at the best linked patch |
+| Dash | Space | Dash button above flask A, under the same thumb |
 | Pause | Escape or P | Pause icon, also pause on focus loss |
 
-Touch assistance prioritizes a visible reachable patch with the most enemies in its connected group, then the nearest enemy. Show the chosen target with a white ring. A quick tap on the right stick throws A at the nearest enemy. Offer automatic B after three connected patches or 1.5 seconds of sustained A fire if a valid patch exists. Make assist optional on desktop. Test simultaneous move, throw and spark on a real phone before polishing the HUD.
+Touch assistance prioritizes a visible reachable patch with the most enemies in its connected group, then the nearest enemy. Show the chosen target with a white ring. A quick tap on flask A throws once. Offer automatic B after three connected patches or 1.5 seconds of sustained A fire if a valid patch exists. Make assist optional on desktop. Test simultaneous move, throw and spark on a real phone before polishing the HUD.
 
 ### Starting values
 

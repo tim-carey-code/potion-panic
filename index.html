@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Potion Panic</title>
   <link rel="icon" href="data:," />
 </head>
@@ -19,13 +19,20 @@
     </div>
     <div id="hint" role="status"></div>
     <div id="chain"></div>
-    <div id="touch">
-      <button id="touch-pause" type="button" tabindex="-1" aria-label="Pause">II</button>
-      <button id="touch-dash" type="button" tabindex="-1">Dash</button>
-      <button id="touch-spark" type="button" tabindex="-1">Spark</button>
-    </div>
     <div id="menu" role="dialog" aria-modal="true" hidden></div>
   </main>
+  <div id="touch">
+    <div id="stick"><i></i></div>
+    <button id="touch-pause" type="button" tabindex="-1" aria-label="Pause">II</button>
+    <button id="touch-dash" type="button" tabindex="-1">Dash</button>
+    <button id="touch-b" type="button" tabindex="-1"></button>
+    <button id="touch-a" type="button" tabindex="-1"></button>
+  </div>
+  <div id="rotate" role="alert">
+    <span aria-hidden="true">⟳</span>
+    <h1>Turn your phone sideways</h1>
+    <p>Nothing happening? Turn off rotation lock.</p>
+  </div>
   <script type="module" src="/src/client/main.ts"></script>
 </body>
 </html>

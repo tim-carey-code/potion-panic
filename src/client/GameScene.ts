@@ -17,6 +17,7 @@ const CARD_DELAY_MS = 400;
 const STEP_MS = 1000 / TPS;
 
 const el = (id: string) => document.getElementById(id)!;
+const onTouch = () => document.body.classList.contains('touch');
 const newSeed = () => (Math.random() * 1e9) >>> 0;
 
 export default class GameScene extends Phaser.Scene {
@@ -51,8 +52,12 @@ export default class GameScene extends Phaser.Scene {
     });
     window.addEventListener('blur', () => this.setPaused(true));
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.setPaused(true); });
+    // Held upright, a phone shows only the "turn your phone" screen.
+    const upright = matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 600px)');
+    upright.addEventListener('change', () => { if (upright.matches) this.setPaused(true); });
     const fromUrl = new URLSearchParams(location.search).get('seed');
     this.restart(fromUrl === null ? newSeed() : Number(fromUrl) >>> 0);
+    if (upright.matches) this.setPaused(true);
   }
 
   restart(seed: number) {
@@ -104,8 +109,9 @@ export default class GameScene extends Phaser.Scene {
       (document.activeElement as HTMLElement | null)?.blur();
       return;
     }
-    const help = el('stage').classList.contains('touch')
-      ? 'Drag left to move · drag right to throw · Spark and Dash buttons'
+    const [a, b] = this.state.flasks.map((f) => ELEMENTS[f.element].name);
+    const help = onTouch()
+      ? `Left thumb moves · hold ${a} to throw, drag it to aim · ${b} aims itself`
       : 'WASD move · mouse aim · Space dash · Esc/P pause';
     this.showMenu(`<h1>Paused</h1><p>${help}</p>`, [
       ['Resume', () => this.setPaused(false)],
@@ -305,7 +311,7 @@ export default class GameScene extends Phaser.Scene {
     }
 
     // Landing circle: dotted, at the point the throw will actually reach.
-    const touch = el('stage').classList.contains('touch');
+    const touch = onTouch();
     if (!touch || this.controls.aiming) {
       const aim = aimPoint(p, this.controls.aim.x, this.controls.aim.y);
       const radius = makePotion(s, s.flasks[0]).r;
@@ -314,7 +320,7 @@ export default class GameScene extends Phaser.Scene {
         this.floor.lineStyle(1, CREAM, 0.8).beginPath().arc(aim.x, aim.y, radius, a, a + 0.3).strokePath();
       }
     }
-    // White ring: where the Spark button will fire.
+    // White ring: where the flask B button will fire.
     const target = touch ? sparkTarget(s) : undefined;
     if (target) this.top.lineStyle(2, 0xffffff).strokeCircle(target.x, target.y, 9);
 
@@ -370,17 +376,27 @@ export default class GameScene extends Phaser.Scene {
     text('dash', p.dashCooldown ? `Dash ${(p.dashCooldown / TPS).toFixed(1)}` : 'Dash ready');
     text('timer', `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
     text('score', String(totalScore(s)));
-    const touch = el('stage').classList.contains('touch');
+    const touch = onTouch();
     text('xp', `XP ${s.xp}/${draftCost(s)}`);
     const [a, b] = s.flasks;
     const flask = (id: string, key: string, f: State['flasks'][0]) => {
-      text(id, `${key} ${recipe(f)}`);
+      text(id, touch ? recipe(f) : `${key} ${recipe(f)}`);
       el(id).className = f.element;
     };
-    flask('flaskA', touch ? 'Drag' : 'LMB', a);
-    flask('flaskB', touch ? 'Spark' : 'RMB/E', b);
+    flask('flaskA', 'LMB', a);
+    flask('flaskB', 'RMB/E', b);
     el('flaskA').classList.toggle('cooling', p.cooldownA > 0);
     el('flaskB').classList.toggle('cooling', p.cooldownB > 0);
+
+    const button = (id: string, f: State['flasks'][0], cooldown: number) => {
+      text(id, ELEMENTS[f.element].name);
+      const classes = el(id).classList;
+      for (const element of Object.keys(COLOR)) classes.toggle(element, element === f.element);
+      classes.toggle('cooling', cooldown > 0);
+    };
+    button('touch-a', a, p.cooldownA);
+    button('touch-b', b, p.cooldownB);
+    el('touch-dash').classList.toggle('cooling', p.dashCooldown > 0);
 
     // Hints follow actions and stop for good once a real chain (2+) has happened.
     const fuel = s.patches.filter((q) => q.element === a.element);
@@ -388,10 +404,10 @@ export default class GameScene extends Phaser.Scene {
     const thing = a.element === 'slime' ? 'goo' : ELEMENTS[a.element].name.toLowerCase();
     let hint = '';
     if (s.bestChain < 2 && !s.outcome) {
-      const spark = touch ? 'Tap Spark' : 'Right button or E';
+      const spark = touch ? `Tap ${ELEMENTS[b.element].name}` : 'Right button or E';
       if (linked) hint = `${SYMBOL[b.element]} ${a.element === 'slime' && b.element === 'lightning' ? 'Spark the goo' : 'Set it off'}! ${spark}`;
       else if (!this.threwA) {
-        hint = touch ? `Drag right to throw ${thing}. Drag left to move.` : `Hold left button to throw ${thing}. WASD to move.`;
+        hint = touch ? `Hold ${ELEMENTS[a.element].name} to throw ${thing}. Left thumb moves.` : `Hold left button to throw ${thing}. WASD to move.`;
       } else if (s.tick > 8 * TPS) hint = 'Make two puddles touch.';
     }
     text('hint', hint);
