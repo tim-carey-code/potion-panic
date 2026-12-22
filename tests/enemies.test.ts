@@ -310,6 +310,36 @@ describe('the round', () => {
     expect(Math.abs(a.y + b.y - 300)).toBeLessThan(12);
   });
 
+  it('marks where a walking player is heading: every Flea, and every other Spitter', () => {
+    for (const [kind, id, leads] of [['flea', 100, true], ['flea', 101, true], ['spitter', 100, false], ['spitter', 101, true]] as const) {
+      const s = room();
+      s.player.invuln = 1e9;
+      const e = addEnemy(s, 150, 150, 1000, kind);
+      Object.assign(e, { id, readyAt: 0 });
+      step(s, { ...idle, moveY: -1 });
+      expect(e.act).toBe('tell');
+      if (leads) expect(e.dirY).toBeLessThan(-0.4);
+      else expect(e.dirY).toBeGreaterThan(-0.05);
+    }
+  });
+
+  it('cannot be won by running from everything and never throwing', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const s = createState(seed);
+      while (!s.outcome) {
+        if (s.draft) skipDraft(s);
+        // Away from every body and shot nearby, and gently back to the middle.
+        let moveX = (240 - s.player.x) / 80, moveY = (150 - s.player.y) / 80;
+        for (const o of [...s.enemies, ...s.bullets]) {
+          const dx = s.player.x - o.x, dy = s.player.y - o.y, d = Math.hypot(dx, dy) || 1;
+          if (d < 90) { moveX += (dx / d) * (50 / d); moveY += (dy / d) * (50 / d); }
+        }
+        step(s, { ...idle, moveX, moveY, dash: s.enemies.some((e) => Math.hypot(e.x - s.player.x, e.y - s.player.y) < 18) });
+      }
+      expect(s.outcome, `seed ${seed}`).toBe('hearts');
+    }
+  });
+
   // The first playtest's complaint: holding one button in one spot won every run.
   it('cannot be won by standing still and holding both buttons', () => {
     for (let seed = 1; seed <= 20; seed++) {

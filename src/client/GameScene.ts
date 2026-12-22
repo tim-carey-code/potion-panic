@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { ENEMIES, FLEA, SPITTER } from '../content/enemies';
 import { ELEMENTS, REACTIONS } from '../content/potions';
 import { sparkTarget } from '../sim/assist';
-import { BOMB_FLIGHT, CHAIN, FLOOR, LAST_CALL, PATCH, PLAYER, ROUND_TICKS, TPS } from '../sim/constants';
+import { BOMB_FLIGHT, CHAIN, CRYSTAL, FLOOR, LAST_CALL, PATCH, PLAYER, ROUND_TICKS, TPS } from '../sim/constants';
 import { chooseCard, draftCost, rerollDraft, skipDraft } from '../sim/draft';
 import { touching } from '../sim/reactions/patches';
 import { VENTS, aimPoint, createState, makePotion, step, totalScore } from '../sim/sim';
@@ -258,7 +258,12 @@ export default class GameScene extends Phaser.Scene {
         const label = el('chain');
         label.textContent = `${event.size}× ${reaction.name.toUpperCase()}!`;
         label.style.left = `${Phaser.Math.Clamp(event.x, 90, 390) / 4.8}%`;
-        label.style.top = `${Math.max(event.y, 65) / 2.7}%`;
+        // Never on top of the player, who has to see what is coming.
+        const { x, y } = this.state.player;
+        const covers = Math.abs(event.x - x) < 100 && event.y > y - 14 && event.y < y + 40;
+        const top = !covers ? event.y : y > 90 ? y - 16 : y + 42;
+        label.style.top = `${Math.max(top, 65) / 2.7}%`;
+        label.classList.toggle('small', event.size < SHAKE_CHAIN);
         this.chainTimer = 1200;
       }
     }
@@ -409,8 +414,10 @@ export default class GameScene extends Phaser.Scene {
     }
 
     for (const c of s.crystals) {
-      this.floor.fillStyle(CREAM).fillTriangle(c.x - 3, c.y, c.x + 3, c.y, c.x, c.y - 4)
-        .fillStyle(PURPLE).fillTriangle(c.x - 3, c.y, c.x + 3, c.y, c.x, c.y + 4);
+      // Dim until close, so dozens left behind do not hide the shots among them.
+      const shine = c.pulled || Math.hypot(c.x - p.x, c.y - p.y) < CRYSTAL.reach * 2 ? 1 : 0.4;
+      this.floor.fillStyle(CREAM, shine).fillTriangle(c.x - 3, c.y, c.x + 3, c.y, c.x, c.y - 4)
+        .fillStyle(PURPLE, shine).fillTriangle(c.x - 3, c.y, c.x + 3, c.y, c.x, c.y + 4);
     }
 
     // Landing circle: dotted, at the point the throw will actually reach.
