@@ -164,6 +164,63 @@ test('the throw button aims itself, and by hand when dragged', async ({ page }) 
     expect(l.dy).toBeLessThan(-15);
   }
   expect(manual[0].dy).toBeLessThan(-60);
+
+  // A real thumb takes its time. The first throw still goes most of the way up. These events are
+  // made in the page, at 60 a second: the browser's own test input only moves every 50 ms.
+  for (const ms of [100, 200, 400, 700]) {
+    await oneGloop(page, -90, 0);
+    await page.evaluate(([x, y, ms]) => new Promise<void>((done) => {
+      const send = (type: string, dy: number) => document.getElementById('touch-a')!.dispatchEvent(new PointerEvent(type, {
+        pointerId: 77, pointerType: 'touch', clientX: x, clientY: y - dy, bubbles: true, cancelable: true }));
+      send('pointerdown', 0);
+      const start = performance.now();
+      const timer = setInterval(() => {
+        const t = performance.now() - start;
+        send('pointermove', 60 * Math.min(1, t / ms));
+        if (t < ms + 700) return;
+        clearInterval(timer);
+        send('pointerup', 60);
+        done();
+      }, 16);
+    }), [x, y, ms]);
+    await ticks(page, 40);
+    const [first] = await landings();
+    expect(Math.abs(first.dx), `${ms} ms drag`).toBeLessThan(5);
+    expect(first.dy, `${ms} ms drag`).toBeLessThan(-60);
+  }
+
+  // A thumb that never rests still throws.
+  await touch('touchStart', [[5, x, y]]);
+  for (let i = 0; i < 40; i++) {
+    await page.waitForTimeout(20);
+    await touch('touchMove', [[5, x + (i % 2) * 10, y - 50]]);
+  }
+  const restless = await landings();
+  await touch('touchEnd', []);
+  expect(restless.length).toBeGreaterThan(0);
+});
+
+test('holding flask B keeps firing', async ({ page }) => {
+  await ready(page);
+  const touch = await toucher(page);
+  await touch('touchStart', [[1, ...await centre(page, '#touch-b')]]);
+  for (let shot = 1; shot <= 2; shot++) {
+    await page.evaluate(() => {
+      const s = (window as any).game.scene.getScene('play').state;
+      s.enemies = []; s.vents = [];
+      s.patches = [{ id: 9999, element: 'slime', x: s.player.x - 60, y: s.player.y + 40, r: 20, born: s.tick, expires: s.tick + 240 }];
+    });
+    await page.waitForFunction((n) => (window as any).game.scene.getScene('play').state.chainsTriggered >= n, shot, { timeout: 3000 });
+  }
+  await touch('touchEnd', []);
+});
+
+test('the game stays centred on a tablet', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await ready(page);
+  await expect(page.locator('#touch-a')).toBeVisible();
+  const box = (await page.locator('#stage').boundingBox())!;
+  expect(box.y).toBeCloseTo((768 - box.height) / 2, 0);
 });
 
 test('a second finger can use the menus, and a held stick does not outlive them', async ({ page }) => {
