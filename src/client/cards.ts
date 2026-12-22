@@ -51,12 +51,12 @@ export function cardText(s: State, id: string): CardText {
   const reaction = reactionFor(to.element, other);
   const pair = reaction ? `With ${ELEMENTS[other].name}: ${reaction.name}, ${reaction.preview}.` : '';
   const bounce = to.delivery === 'bolt'
-    ? `Jumps to another Gloop within ${BOUNCE.jump} px`
+    ? `Jumps to another monster within ${BOUNCE.jump} px`
     : `Hops ${BOUNCE.hop} px forward`;
   const detail = card.kind === 'bounce'
     ? `${bounce} for a second hit: ${percent(BOUNCE.damage)} damage, ${percent(BOUNCE.radius)} size.`
     : card.kind === 'delivery'
-      ? (card.delivery === 'bolt' ? 'Flies fast. Bursts on a Gloop or a different puddle.' : 'Arcs over to the reticle and hits the whole circle.')
+      ? (card.delivery === 'bolt' ? 'Flies fast. Bursts on a monster or a different puddle.' : 'Arcs over to the reticle and hits the whole circle.')
       : `${ELEMENTS[to.element].damage} damage. ${pair}`;
   return {
     title: card.kind === 'bounce' ? `Bounce on ${flaskName(card.flask)}`

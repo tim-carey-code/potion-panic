@@ -298,7 +298,7 @@ describe('touch assist', () => {
 });
 
 describe('three-minute round', () => {
-  it('can be passed, with live caps rising to 24', () => {
+  it('can be passed, with live caps rising to 34', () => {
     const s = createState(5);
     let most = 0;
     for (let i = 0; i < ROUND_TICKS * 2 && !s.outcome; i++) {
@@ -309,6 +309,6 @@ describe('three-minute round', () => {
     }
     expect(s.outcome).toBe('passed');
     expect(s.tick).toBe(ROUND_TICKS);
-    expect(most).toBe(24);
+    expect(most).toBe(34);
   });
 });

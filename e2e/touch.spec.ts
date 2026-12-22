@@ -28,7 +28,7 @@ const oneGloop = (page: Page, dx: number, dy: number) => page.evaluate(([dx, dy]
   const s = (window as any).game.scene.getScene('play').state;
   s.player.invuln = 1e9;
   s.patches = []; s.shots = []; s.vents = [];
-  const e = s.enemies[0] ?? { id: 9000, burnUntil: 0, burnAt: 0, chillUntil: 0, freezeUntil: 0, thawedAt: 0, immuneUntil: 0 };
+  const e = s.enemies[0] ?? { id: 9000, kind: 'gloop', act: 'walk', actUntil: 0, dirX: 1, dirY: 0, readyAt: 0, scorchAt: 0, burnUntil: 0, burnAt: 0, chillUntil: 0, freezeUntil: 0, immuneUntil: 0 };
   s.enemies = [{ ...e, x: s.player.x + dx, y: s.player.y + dy, hp: 9999 }];
 }, [dx, dy]);
 

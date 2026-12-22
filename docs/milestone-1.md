@@ -12,12 +12,13 @@ Task brief for milestone 1 of `Potion-Panic-Game-Plan.md`.
   draft, skip, keys 1/2/3, pointer and tap.
 - First draft: Wide Mouth, Bounce on flask B, Running Shoes. Later drafts: one socket card,
   one passive, one wildcard. Socket cards swap an element or a delivery, or add Bounce.
-- A 180 s round with the plan's spawn rates up to 3:00.
+- A 180 s round. After the first playtest ("definitely too easy", see `playtests/`), the Cork Flea
+  and Spitter came forward from milestone 2, and spawns are faster than the plan's.
 - Minimal landscape touch controls, so a real touchscreen can be tried (plan, "Milestones"):
   move and aim sticks, quick tap, Spark with its white target ring, Dash and Pause.
 
 ## Out of scope
-Trap, Split, Lingering, the other ten passives, automatic flask B and optional desktop assist, other enemies, the boss, hearts on the floor,
+Trap, Split, Lingering, the other ten passives, automatic flask B and optional desktop assist, Kiln Crab, Mop Mimic, the boss, hearts on the floor,
 journal, sound, final art, settings, saves, portrait layout and its rotate prompt.
 
 ## Acceptance checks
@@ -36,7 +37,10 @@ journal, sound, final art, settings, saves, portrait layout and its rotate promp
 - Flasks "stay different" by element. Both may use the same delivery.
 - Frozen Gloops cannot move but still hurt on contact.
 - Burn ticks 4 damage once a second, three times. Reapplying restarts the three seconds.
-- Steam Pop's bullet erase does nothing until Spitters exist (milestone 2).
+- Steam Pop erases a Spitter's shot when the shot's centre is inside the pop's circle.
+- A Cork Flea crouches within 75 px, locks its line then, dashes for 0.25 s and rests 1.2 s. A
+  Spitter also locks its line when its cheeks start to swell. Freezing cancels either attack.
+- A Spitter group has one Spitter; the rest are Gloops or Fleas.
 - A Bolt Bounce jumps only if another Gloop is within 56 px; a Bomb Bounce always hops.
 
 ## Human checks
