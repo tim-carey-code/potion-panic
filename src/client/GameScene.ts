@@ -7,6 +7,7 @@ import { chooseCard, draftCost, rerollDraft, skipDraft } from '../sim/draft';
 import { touching } from '../sim/reactions/patches';
 import { VENTS, aimPoint, createState, makePotion, step, totalScore } from '../sim/sim';
 import type { Element, GameEvent, Patch, State } from '../sim/types';
+import { speedFactor } from '../sim/status';
 import { makeTextures } from './art';
 import { SYMBOL, cardText, recipe } from './cards';
 import { createInput } from './input';
@@ -54,7 +55,7 @@ export default class GameScene extends Phaser.Scene {
     window.addEventListener('blur', () => this.setPaused(true));
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.setPaused(true); });
     // Held upright, a phone shows only the "turn your phone" screen.
-    const upright = matchMedia('(orientation: portrait) and (pointer: coarse)');
+    const upright = matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 600px)');
     upright.addEventListener('change', () => { if (upright.matches) this.setPaused(true); });
     const fromUrl = new URLSearchParams(location.search).get('seed');
     this.restart(fromUrl === null ? newSeed() : Number(fromUrl) >>> 0);
@@ -274,9 +275,12 @@ export default class GameScene extends Phaser.Scene {
 
   /** The line an attack is about to take: a Flea's whole dash, or the start of a shot. */
   private drawTell(e: State['enemies'][0]) {
-    const length = e.kind === 'flea' ? FLEA.distance : 26;
-    for (let d = 8; d < length; d += 7) {
-      this.top.fillStyle(e.kind === 'flea' ? FIRE : PINK).fillRect(e.x + e.dirX * d - 1, e.y + e.dirY * d - 1, 3, 3);
+    const length = e.kind === 'flea' ? FLEA.distance * speedFactor(this.state, e) : 26;
+    for (let d = 8; d <= length; d += 7) {
+      const x = e.x + e.dirX * d, y = e.y + e.dirY * d;
+      if (x < FLOOR.x1 || x > FLOOR.x2 || y < FLOOR.y1 || y > FLOOR.y2) break;
+      // The ink edge keeps it apart from fire puddles and seams.
+      this.top.fillStyle(INK).fillRect(x - 2, y - 2, 5, 5).fillStyle(e.kind === 'flea' ? FIRE : PINK).fillRect(x - 1, y - 1, 3, 3);
     }
   }
 
@@ -318,17 +322,6 @@ export default class GameScene extends Phaser.Scene {
       if (alive.has(id)) continue;
       sprite.destroy();
       this.monsters.delete(id);
-    }
-
-    // Dark core, cream rim, pink ticks: nothing friendly looks like this.
-    for (const b of s.bullets) {
-      const a = s.tick / 6;
-      this.top.lineStyle(1, PINK);
-      for (let i = 0; i < 4; i++) {
-        const c = Math.cos(a + (i * Math.PI) / 2), d = Math.sin(a + (i * Math.PI) / 2);
-        this.top.lineBetween(b.x + c * 4, b.y + d * 4, b.x + c * 7, b.y + d * 7);
-      }
-      this.top.fillStyle(CREAM).fillCircle(b.x, b.y, 4).fillStyle(INK).fillCircle(b.x, b.y, 2.5);
     }
 
     for (const c of s.crystals) {
@@ -379,6 +372,17 @@ export default class GameScene extends Phaser.Scene {
     for (const fx of this.effects) {
       const k = fx.life / 220;
       this.top.lineStyle(2, fx.color, k).strokeCircle(fx.x, fx.y, fx.r * (1.1 - k * 0.5));
+    }
+
+    // Dark core, cream rim, pink ticks: nothing friendly looks like this, or covers it.
+    for (const b of s.bullets) {
+      const a = s.tick / 6;
+      this.top.lineStyle(1, PINK);
+      for (let i = 0; i < 4; i++) {
+        const c = Math.cos(a + (i * Math.PI) / 2), d = Math.sin(a + (i * Math.PI) / 2);
+        this.top.lineBetween(b.x + c * 4, b.y + d * 4, b.x + c * 7, b.y + d * 7);
+      }
+      this.top.fillStyle(CREAM).fillCircle(b.x, b.y, 4).fillStyle(INK).fillCircle(b.x, b.y, 2.5);
     }
 
     const blink = p.invuln > 0 && Math.floor(p.invuln / 5) % 2 === 0;

@@ -35,7 +35,7 @@ export const SPAWN = { warning: sec(0.7), minDistance: 80 };
  */
 export const SCHEDULE = [
   { from: 0, rate: 0.8, cap: 14, fleas: 0, spitters: 0 },
-  { from: sec(40), rate: 1.3, cap: 20, fleas: 0.4, spitters: 0 },
+  { from: sec(40), rate: 1.3, cap: 20, fleas: 0.4, spitters: 1 },
   { from: sec(75), rate: 1.6, cap: 26, fleas: 0.4, spitters: 2 },
   { from: sec(125), rate: 2.0, cap: 34, fleas: 0.45, spitters: 4 },
 ];

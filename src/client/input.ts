@@ -5,11 +5,15 @@ import type { Input, State } from '../sim/types';
 /** Screen pixels. */
 const DEADZONE = 12;
 /** Dragging further than this from where the throw button was pressed aims by hand. */
-const AIM_DEADZONE = 24;
+const AIM_DEADZONE = 18;
 const AIM_FULL = 80;
+/** A press waits this long for a drag before it aims itself, so aiming by hand wastes no throw. */
+const AIM_WAIT_MS = 110;
 const KNOB_REACH = 38;
 
 interface Stick { id: number; x0: number; y0: number; dx: number; dy: number }
+/** Once dragged, a press stays manual (`hand` is the last clear direction) until it is let go. */
+interface AimStick extends Stick { at: number; hand?: { dx: number; dy: number }; fired: boolean }
 
 /** Keyboard, mouse and touch sampled into the sim's input frame. */
 export function createInput(stage: HTMLElement, onPause: () => void, getState: () => State) {
@@ -17,10 +21,10 @@ export function createInput(stage: HTMLElement, onPause: () => void, getState: (
   const buttons = new Set<number>();
   // Presses shorter than a tick still count once.
   let latchA = false, latchB = false, latchDash = false;
-  // A touch throw that was let go before the next tick still aims itself.
-  let autoA = false;
+  // A touch throw let go before it fired still throws once.
+  let tapped: AimStick | undefined;
   let sparkId: number | undefined;
-  let moveStick: Stick | undefined, aimStick: Stick | undefined;
+  let moveStick: Stick | undefined, aimStick: AimStick | undefined;
   const aim = { x: 300, y: 150 };
   const gameKeys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyE'];
 
@@ -41,8 +45,8 @@ export function createInput(stage: HTMLElement, onPause: () => void, getState: (
   const clear = () => {
     keys.clear();
     buttons.clear();
-    latchA = latchB = latchDash = autoA = false;
-    sparkId = undefined;
+    latchA = latchB = latchDash = false;
+    tapped = sparkId = undefined;
     moveStick = aimStick = undefined;
     showTouch();
   };
@@ -76,7 +80,20 @@ export function createInput(stage: HTMLElement, onPause: () => void, getState: (
   if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
   const inMenu = (e: Event) => (e.target as HTMLElement).closest('#menu, #rotate') !== null;
   // iPhone Safari starts its text magnifier on a long press unless touchstart itself is prevented.
-  window.addEventListener('touchstart', (e) => { if (!inMenu(e) && e.cancelable) e.preventDefault(); }, { passive: false });
+  // That also stops the browser's own clicks, so the menu gets its taps below.
+  window.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+  // Browsers make no click from a tap while another finger is down, which is how drafts open.
+  const menuPress = new Map<number, Element>();
+  window.addEventListener('pointerdown', (e) => {
+    const button = (e.target as HTMLElement).closest('#menu button');
+    if (e.pointerType === 'touch' && button) menuPress.set(e.pointerId, button);
+  });
+  window.addEventListener('pointerup', (e) => {
+    const button = menuPress.get(e.pointerId);
+    menuPress.delete(e.pointerId);
+    if (button && document.elementFromPoint(e.clientX, e.clientY)?.closest('#menu button') === button) (button as HTMLElement).click();
+  });
+  window.addEventListener('pointercancel', (e) => menuPress.delete(e.pointerId));
   window.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'touch') return;
     document.body.classList.add('touch');
@@ -93,10 +110,7 @@ export function createInput(stage: HTMLElement, onPause: () => void, getState: (
     } else {
       const stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0 };
       if (!button && e.clientX < window.innerWidth / 2) moveStick ??= stick;
-      else if (!aimStick) {
-        aimStick = stick;
-        latchA = autoA = true;
-      }
+      else aimStick ??= { ...stick, at: performance.now(), fired: false };
     }
     showTouch();
   });
@@ -107,10 +121,14 @@ export function createInput(stage: HTMLElement, onPause: () => void, getState: (
       stick.dy = e.clientY - stick.y0;
       showTouch();
     }
+    if (aimStick && Math.hypot(aimStick.dx, aimStick.dy) > AIM_DEADZONE) aimStick.hand = { dx: aimStick.dx, dy: aimStick.dy };
   });
   const lift = (e: PointerEvent) => {
     if (moveStick?.id === e.pointerId) moveStick = undefined;
-    if (aimStick?.id === e.pointerId) aimStick = undefined;
+    if (aimStick?.id === e.pointerId) {
+      if (e.type === 'pointerup' && !aimStick.fired) tapped = aimStick;
+      aimStick = undefined;
+    }
     if (sparkId === e.pointerId) sparkId = undefined;
     showTouch();
   };
@@ -157,12 +175,16 @@ export function createInput(stage: HTMLElement, onPause: () => void, getState: (
         moveX = moveStick.dx;
         moveY = moveStick.dy;
       }
-      const d = aimStick ? Math.hypot(aimStick.dx, aimStick.dy) : 0;
-      if (aimStick && d > AIM_DEADZONE) {
+      const press = aimStick ?? tapped;
+      const throwing = tapped !== undefined || (aimStick !== undefined && (aimStick.hand !== undefined || performance.now() - aimStick.at >= AIM_WAIT_MS));
+      if (aimStick && throwing) aimStick.fired = true;
+      if (press?.hand) {
+        const { dx, dy } = press.hand;
+        const d = Math.hypot(dx, dy);
         const reach = PLAYER.reach * Math.min(1, d / AIM_FULL);
-        aim.x = p.x + (aimStick.dx / d) * reach;
-        aim.y = p.y + (aimStick.dy / d) * reach;
-      } else if (aimStick || autoA) {
+        aim.x = p.x + (dx / d) * reach;
+        aim.y = p.y + (dy / d) * reach;
+      } else if (press) {
         const target = nearestEnemy(getState()) ?? { x: p.x + p.faceX * 60, y: p.y + p.faceY * 60 };
         aim.x = target.x;
         aim.y = target.y;
@@ -176,12 +198,13 @@ export function createInput(stage: HTMLElement, onPause: () => void, getState: (
         moveY,
         aimX: aim.x,
         aimY: aim.y,
-        fireA: latchA || aimStick !== undefined || buttons.has(0),
+        fireA: latchA || throwing || buttons.has(0),
         fireB: latchB || buttons.has(2) || keys.has('KeyE'),
         dash: latchDash,
         sparkAim: spark,
       };
-      latchA = latchB = latchDash = autoA = false;
+      latchA = latchB = latchDash = false;
+      tapped = undefined;
       return frame;
     },
   };

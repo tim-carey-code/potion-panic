@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FLEA, SPITTER } from '../src/content/enemies';
-import { PLAYER, ROUND_TICKS, sec } from '../src/sim/constants';
+import { ENEMIES } from '../src/content/enemies';
+import { FLOOR, GLOOP, PLAYER, ROUND_TICKS, sec } from '../src/sim/constants';
 import { nearestEnemy } from '../src/sim/assist';
 import { skipDraft } from '../src/sim/draft';
 import { freeze } from '../src/sim/status';
@@ -25,10 +26,10 @@ const drop = (s: State, element: Element, x: number, y: number) =>
   impact(s, makePotion(s, { element, delivery: 'bomb' }), x, y);
 
 describe('Cork Flea', () => {
-  it('crouches half a second, then dashes 65 px along the line it marked', () => {
+  it('crouches half a second, then dashes 100 px along the line it marked', () => {
     const s = room();
     s.player.invuln = 1e9;
-    const e = addEnemy(s, 170, 150, 1000, 'flea');
+    const e = addEnemy(s, 150, 150, 1000, 'flea');
     until(s, () => e.act === 'tell');
     const start = { x: e.x, y: e.y };
     s.player.y = 60; // moving away afterwards does not bend the dash
@@ -58,6 +59,39 @@ describe('Cork Flea', () => {
     for (let i = 0; i < sec(0.6) - 1; i++) step(s, idle);
     expect(e.x).toBe(x);
     expect(e.act).toBe('walk');
+    // Thawed, it rests before it may crouch again.
+    expect(until(s, () => e.act === 'tell')).toBeGreaterThanOrEqual(FLEA.rest);
+  });
+
+  it('is not pushed off its line by a crowd', () => {
+    const s = room();
+    s.player.invuln = 1e9;
+    const e = addEnemy(s, 160, 150, 1000, 'flea');
+    until(s, () => e.act === 'tell');
+    const y = e.y;
+    for (let i = 0; i < 6; i++) addEnemy(s, e.x + (i % 3) * 5 - 5, e.y - 3 - Math.floor(i / 3) * 5, 1000);
+    s.enemies.push(...s.enemies.splice(0, 4)); // neighbours on both sides of it in the list
+    const slope = e.dirY / e.dirX, x = e.x;
+    until(s, () => e.act === 'dash');
+    expect([e.x, e.y]).not.toEqual([x, y]); // the first dash step is already on the line
+    until(s, () => e.act === 'walk');
+    // The tick it stops, it walks once and may be nudged once.
+    expect(Math.abs(e.y - (y + slope * (e.x - x)))).toBeLessThan(3.5);
+    expect(e.x - x).toBeGreaterThan(FLEA.distance - 5);
+  });
+
+  it('stops at the wall', () => {
+    const s = room();
+    s.player.invuln = 1e9;
+    s.player.x = 445;
+    const e = addEnemy(s, 400, 150, 1000, 'flea');
+    e.readyAt = 0;
+    until(s, () => e.act === 'tell');
+    s.player.y = 60;
+    until(s, () => e.act === 'dash');
+    let far = 0;
+    until(s, () => { far = Math.max(far, e.x); return e.act === 'walk'; });
+    expect(far).toBe(FLOOR.x2 - GLOOP.radius);
   });
 });
 
@@ -101,6 +135,24 @@ describe('Spitter', () => {
     expect(s.bullets).toHaveLength(0);
   });
 
+  it('shoots along the line it locked when the warning began', () => {
+    const s = room();
+    const e = addEnemy(s, 135, 150, 1000, 'spitter');
+    until(s, () => e.act === 'tell');
+    s.player.y = 250;
+    until(s, () => s.bullets.length === 1);
+    expect(s.bullets[0].vy).toBeCloseTo(0);
+  });
+
+  it('does not shoot if frozen during the warning', () => {
+    const s = room();
+    const e = addEnemy(s, 135, 150, 1000, 'spitter');
+    until(s, () => e.act === 'tell');
+    freeze(s, e, sec(0.6));
+    for (let i = 0; i < sec(1.5); i++) step(s, idle);
+    expect(s.bullets).toHaveLength(0);
+  });
+
   it('drops 2 XP', () => {
     const s = room();
     addEnemy(s, 100, 100, 1, 'spitter');
@@ -116,28 +168,67 @@ describe('Spitter', () => {
     expect(s.bullets).toHaveLength(2);
     drop(s, 'ice', 100, 100);
     expect(s.bullets.map((b) => b.id)).toEqual([2]);
+    s.bullets = [shot(3, 300)];
+    drop(s, 'slime', 300, 100);
+    drop(s, 'lightning', 300, 100);
+    expect(s.bullets).toHaveLength(1); // only steam does that
   });
 });
 
 describe('the round', () => {
-  it('brings Fleas after 40 s and Spitters after 75 s, never too many at once', () => {
+  it('gives nobody an attack in their first second, and more health by the minute', () => {
+    const s = createState(3);
+    const seen = new Set<number>();
+    while (!s.outcome) {
+      if (s.draft) skipDraft(s);
+      s.player.invuln = 2;
+      step(s, idle);
+      for (const e of s.enemies) {
+        if (seen.has(e.id)) continue;
+        seen.add(e.id);
+        const minutes = Math.floor(s.tick / sec(60));
+        expect(e.hp).toBe(Math.round(ENEMIES[e.kind].hp * (1 + 0.08 * minutes)));
+        expect(e.readyAt).toBeGreaterThanOrEqual(s.tick + 59);
+      }
+      // Leave room under the cap, so every group arrives.
+      if (s.enemies.length > 8) s.enemies.shift();
+    }
+  });
+
+  it('brings Fleas and one Spitter after 40 s, and keeps coming faster', () => {
     const first: Record<string, number> = {};
-    let most = 0;
+    const bands = [sec(40), sec(75), sec(125), ROUND_TICKS];
+    const spawned = [0, 0, 0, 0], fleas = [0, 0, 0, 0], spitters = [0, 0, 0, 0];
     for (let seed = 1; seed <= 20; seed++) {
       const s = createState(seed);
+      const seen = new Set<number>();
       while (!s.outcome) {
         if (s.draft) skipDraft(s);
         s.player.invuln = 2;
         step(s, idle);
+        const band = bands.findIndex((end) => s.tick <= end - Number(end < ROUND_TICKS));
+        for (const e of s.enemies) {
+          if (seen.has(e.id)) continue;
+          seen.add(e.id);
+          spawned[band]++;
+          if (e.kind === 'flea') fleas[band]++;
+        }
         for (const e of s.enemies) first[e.kind] = Math.min(first[e.kind] ?? Infinity, s.tick);
-        most = Math.max(most, s.enemies.filter((e) => e.kind === 'spitter').length);
+        const alive = [...s.enemies, ...s.vents].filter((e) => e.kind === 'spitter').length;
+        spitters[band] = Math.max(spitters[band], alive);
+        // Leave room under the cap, so every group arrives.
+        const spare = s.enemies.findIndex((e) => e.kind !== 'spitter');
+        if (s.enemies.length > 8 && spare >= 0) s.enemies.splice(spare, 1);
       }
     }
     expect(first.flea).toBeGreaterThanOrEqual(sec(40));
     expect(first.flea).toBeLessThan(sec(60));
-    expect(first.spitter).toBeGreaterThanOrEqual(sec(75));
-    expect(first.spitter).toBeLessThan(sec(95));
-    expect(most).toBe(4);
+    expect(first.spitter).toBeGreaterThanOrEqual(sec(40));
+    expect(first.spitter).toBeLessThan(sec(60));
+    expect(spitters).toEqual([0, 1, 2, 4]);
+    const perSecond = spawned.map((n, i) => n / 20 / ((bands[i] - (bands[i - 1] ?? 0)) / 60));
+    for (const [i, rate] of [1.3, 1.6, 2].entries()) expect(Math.abs(perSecond[i + 1] / rate - 1), `band ${i + 1}: ${perSecond[i + 1]}`).toBeLessThan(0.12);
+    for (const i of [1, 2, 3]) expect(fleas[i] / spawned[i]).toBeGreaterThan(0.2);
   });
 
   // The first playtest's complaint: holding one button in one spot won every run.

@@ -47,6 +47,8 @@ function decide(s: State, e: Enemy): number {
   return 1;
 }
 
+const committed = (e: Enemy) => e.kind === 'flea' && e.act !== 'walk';
+
 export function moveEnemies(s: State) {
   const p = s.player;
   for (const e of s.enemies) {
@@ -80,8 +82,9 @@ export function moveEnemies(s: State) {
       if (d >= GLOOP.separation) continue;
       const push = (GLOOP.separation - d) / 4;
       const ux = d ? dx / d : 1, uy = d ? dy / d : 0;
-      a.x -= ux * push; a.y -= uy * push;
-      b.x += ux * push; b.y += uy * push;
+      // A Flea keeps to the line it marked, whatever the crowd around it does.
+      if (!committed(a)) { a.x -= ux * push; a.y -= uy * push; }
+      if (!committed(b)) { b.x += ux * push; b.y += uy * push; }
     }
   }
   for (const e of s.enemies) clampFloor(e, GLOOP.radius);

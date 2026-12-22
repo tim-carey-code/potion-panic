@@ -21,7 +21,8 @@ None of these can be passed by automated tests. Tick them only after a person ha
 - [ ] The whole game is visible in iPhone Safari with its bars showing, and clear of the notch.
 - [ ] Holding a button never brings up the iPhone text magnifier or menu.
 - [ ] Small phone: cards and flask labels are readable.
-- [ ] Turning the phone upright shows the "turn your phone" screen, and turning back resumes.
+- [ ] Turning the phone upright shows the "turn your phone" screen, and turning back shows the
+      paused menu, where Resume continues.
 - [ ] Touch button transparency: vent warnings stay visible under the buttons.
 - [ ] Firefox and Safari.
 - [ ] Frame rate on a modest device.

@@ -15,7 +15,7 @@ npm run build      # type check and production build into dist/
 Controls: WASD/arrows move · mouse aim · left = flask A · right or E = flask B ·
 Space dash · 1/2/3 pick a card · Esc/P pause.
 Touch (landscape): left thumb anywhere on the left half moves · hold the big flask A button to
-throw at the nearest Gloop, or drag it to aim by hand · the smaller flask button picks its own
+throw at the nearest monster, or drag it to aim by hand · the smaller flask button picks its own
 target (white ring) · Dash and pause buttons. Held upright, a phone asks to be turned.
 
 Layout: `src/content/` holds the potion tables, `src/sim/` the fixed-tick rules with no Phaser
@@ -24,7 +24,7 @@ import, and `src/client/` draws them.
 ## Choices made where the plan was silent or out of scope
 - A bolt flies to the landing circle, not past it (so the reticle stays truthful).
 - Surviving three minutes counts as "Passed" and earns 100 per heart.
-- No heart drops, other enemies or sound yet.
+- No heart drops, Kiln Crabs, Mop Mimics, boss or sound yet.
 - See also "Decisions where the plan is silent" in `docs/milestone-1.md`.
 
 ## Not yet verified
