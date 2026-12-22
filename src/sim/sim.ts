@@ -1,14 +1,20 @@
+import { BOUNCE, DELIVERIES, ELEMENTS, reactionFor } from '../content/potions';
 import {
-  BOLT, BOMB, CONDUCTOR, FLOOR, GLOOP, PATCH, PLAYER, ROUND_TICKS, SPAWN, TPS, sec,
+  BOLT_SPEED, BOMB_FLIGHT, CHAIN, CRYSTAL, FLOOR, GLOOP, PATCH, PLAYER, ROUND_TICKS, SCHEDULE,
+  SPAWN, TPS, sec,
 } from './constants';
+import { maybeDraft } from './draft';
+import { popChains, startChain } from './reactions/chains';
 import { addPatch, collectGroup, findTarget } from './reactions/patches';
 import { nextRandom } from './rng';
-import type { Element, Enemy, GameEvent, Input, Patch, Shot, State } from './types';
+import { applyElement, damageEnemy, speedFactor, tickStatuses } from './status';
+import type { Enemy, Flask, GameEvent, Input, Patch, Potion, Shot, State } from './types';
 
 export function createState(seed: number): State {
   return {
     seed,
     rng: seed >>> 0,
+    draftRng: (seed ^ 0x5eed5eed) >>> 0,
     tick: 0,
     nextId: 1,
     player: {
@@ -16,14 +22,26 @@ export function createState(seed: number): State {
       dashLeft: 0, dashCooldown: 0, dashX: 1, dashY: 0, faceX: 1, faceY: 0,
       cooldownA: 0, cooldownB: 0,
     },
+    flasks: [
+      { element: 'slime', delivery: 'bomb', bounce: false },
+      { element: 'lightning', delivery: 'bolt', bounce: false },
+    ],
+    passives: { wide: 0, shoes: 0 },
     enemies: [],
     shots: [],
     patches: [],
     chains: [],
+    hazards: [],
+    crystals: [],
     vents: [],
     spawnBudget: 0,
     groupSize: 2,
-    score: { kills: 0, chains: 0, hearts: 0 },
+    xp: 0,
+    draft: null,
+    draftsTaken: 0,
+    rerolls: 0,
+    bags: { socket: [], passive: [] },
+    score: { kills: 0, chains: 0, hearts: 0, skips: 0, xp: 0 },
     kills: 0,
     bestChain: 0,
     chainsTriggered: 0,
@@ -31,7 +49,21 @@ export function createState(seed: number): State {
   };
 }
 
-export const totalScore = (s: State) => s.score.kills + s.score.chains + s.score.hearts;
+export const totalScore = (s: State) => Object.values(s.score).reduce((a, b) => a + b, 0);
+
+/** The recipe a flask would throw right now. Bounce children are smaller and weaker. */
+export function makePotion(s: State, flask: Pick<Flask, 'element' | 'delivery'>, child = false): Potion {
+  const delivery = DELIVERIES[flask.delivery];
+  const size = child ? BOUNCE.radius : 1;
+  const damage = ELEMENTS[flask.element].damage;
+  return {
+    element: flask.element,
+    delivery: flask.delivery,
+    r: delivery.radius * (1 + 0.15 * s.passives.wide) * size,
+    hit: delivery.hit * size,
+    damage: child ? Math.floor(damage * BOUNCE.damage) : damage,
+  };
+}
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -50,31 +82,22 @@ export function aimPoint(from: { x: number; y: number }, aimX: number, aimY: num
   return point;
 }
 
-function damageEnemy(s: State, e: Enemy, amount: number, events: GameEvent[]) {
-  if (e.hp <= 0) return;
-  e.hp -= amount;
-  if (e.hp > 0) return;
-  s.kills++;
-  s.score.kills += 10;
-  events.push({ type: 'kill', x: e.x, y: e.y });
-}
+const within = (e: { x: number; y: number }, x: number, y: number, r: number) => Math.hypot(e.x - x, e.y - y) <= r;
 
-/** One landed potion: direct hits first, then either a new patch or a trigger. */
-export function impact(
-  s: State, element: Element, x: number, y: number, events: GameEvent[] = [],
-): GameEvent[] {
-  const spec = element === 'slime' ? BOMB : BOLT;
-  // A bolt damages on its 9 px burst radius, not its larger 12 px patch radius.
-  const hitRadius = element === 'slime' ? spec.radius : BOLT.hit;
-  events.push({ type: 'impact', element, x, y, r: spec.radius });
+/** One landed potion: direct hits first, then either a new patch or a reaction. */
+export function impact(s: State, potion: Potion, x: number, y: number, events: GameEvent[] = []): GameEvent[] {
+  const { element } = potion;
+  events.push({ type: 'impact', element, x, y, r: potion.r });
   for (const e of s.enemies) {
-    if (Math.hypot(e.x - x, e.y - y) <= hitRadius + GLOOP.radius) damageEnemy(s, e, spec.damage, events);
+    if (!within(e, x, y, potion.hit + GLOOP.radius)) continue;
+    damageEnemy(s, e, potion.damage, events);
+    applyElement(s, e, element);
   }
   s.enemies = s.enemies.filter((e) => e.hp > 0);
 
   s.patches = s.patches.filter((p) => p.expires > s.tick);
   const incoming: Patch = {
-    id: s.nextId++, element, x, y, r: spec.radius, born: s.tick, expires: s.tick + PATCH.life,
+    id: s.nextId++, element, x, y, r: potion.r, born: s.tick, expires: s.tick + PATCH.life,
   };
   const target = findTarget(s.patches, incoming);
   if (!target) {
@@ -83,41 +106,11 @@ export function impact(
     return events;
   }
 
-  const group = collectGroup(s.patches, target, CONDUCTOR.maxPatches);
+  const group = collectGroup(s.patches, target, CHAIN.maxPatches);
   const reserved = new Set(group.map((p) => p.id));
   s.patches = s.patches.filter((p) => !reserved.has(p.id));
-  s.chains.push({
-    id: s.nextId++,
-    pops: group.map((p) => ({ x: p.x, y: p.y })),
-    next: 0,
-    nextTick: s.tick,
-    hits: {},
-  });
-  s.chainsTriggered++;
-  s.bestChain = Math.max(s.bestChain, group.length);
-  s.score.chains += 5 * group.length ** 2;
-  events.push({ type: 'chain', size: group.length });
-  popChains(s, events);
+  startChain(s, reactionFor(target.element, element)!.id, group.map((p) => ({ x: p.x, y: p.y })), events);
   return events;
-}
-
-/** Full damage on the first pop to reach a creature, a quarter on the next two, then nothing. */
-function popChains(s: State, events: GameEvent[]) {
-  for (const chain of s.chains) {
-    if (chain.nextTick > s.tick || chain.next >= chain.pops.length) continue;
-    const pop = chain.pops[chain.next];
-    events.push({ type: 'pop', x: pop.x, y: pop.y, index: chain.next, size: chain.pops.length });
-    for (const e of s.enemies) {
-      if (Math.hypot(e.x - pop.x, e.y - pop.y) > CONDUCTOR.radius + GLOOP.radius) continue;
-      const hits = chain.hits[e.id] ?? 0;
-      chain.hits[e.id] = hits + 1;
-      if (hits < 3) damageEnemy(s, e, Math.floor(CONDUCTOR.damage * (hits === 0 ? 1 : 0.25)), events);
-    }
-    chain.next++;
-    chain.nextTick = s.tick + CONDUCTOR.popEvery;
-  }
-  s.enemies = s.enemies.filter((e) => e.hp > 0);
-  s.chains = s.chains.filter((c) => c.next < c.pops.length);
 }
 
 function movePlayer(s: State, input: Input, events: GameEvent[]) {
@@ -138,21 +131,34 @@ function movePlayer(s: State, input: Input, events: GameEvent[]) {
     p.x += p.dashX * step;
     p.y += p.dashY * step;
   } else {
-    p.x += (mx * PLAYER.speed) / TPS;
-    p.y += (my * PLAYER.speed) / TPS;
+    const speed = PLAYER.speed * (1 + 0.1 * s.passives.shoes);
+    p.x += (mx * speed) / TPS;
+    p.y += (my * speed) / TPS;
   }
   clampFloor(p, PLAYER.radius);
 }
 
+function launch(
+  s: State, flask: 0 | 1, potion: Potion, from: { x: number; y: number }, to: { x: number; y: number },
+  bounce: boolean, skip: number[] = [],
+) {
+  s.shots.push({
+    id: s.nextId++, flask, potion, x: from.x, y: from.y, fromX: from.x, fromY: from.y,
+    toX: to.x, toY: to.y, age: 0, bounce, skip,
+  });
+}
+
 function throwPotions(s: State, input: Input, events: GameEvent[]) {
   const p = s.player;
-  const launch = (kind: Shot['kind']) => {
-    const to = aimPoint(p, input.aimX, input.aimY);
-    s.shots.push({ id: s.nextId++, kind, x: p.x, y: p.y, fromX: p.x, fromY: p.y, toX: to.x, toY: to.y, age: 0 });
-    events.push({ type: 'throw', kind });
+  const throwFlask = (slot: 0 | 1) => {
+    const flask = s.flasks[slot];
+    const aim = slot === 1 && input.sparkAim ? input.sparkAim : { x: input.aimX, y: input.aimY };
+    launch(s, slot, makePotion(s, flask), p, aimPoint(p, aim.x, aim.y), flask.bounce);
+    events.push({ type: 'throw', flask: slot });
+    return DELIVERIES[flask.delivery].cooldown;
   };
-  if (input.fireA && p.cooldownA === 0) { launch('bomb'); p.cooldownA = BOMB.cooldown; }
-  if (input.fireB && p.cooldownB === 0) { launch('bolt'); p.cooldownB = BOLT.cooldown; }
+  if (input.fireA && p.cooldownA === 0) p.cooldownA = throwFlask(0);
+  if (input.fireB && p.cooldownB === 0) p.cooldownB = throwFlask(1);
 }
 
 /** Fraction along a→b where the segment first comes within r of c, or undefined. */
@@ -168,19 +174,41 @@ function sweep(ax: number, ay: number, bx: number, by: number, cx: number, cy: n
   return t >= 0 && t <= 1 ? t : undefined;
 }
 
+/** A landed throw with Bounce sends one smaller child onward. */
+function bounce(s: State, shot: Shot, x: number, y: number, hit: number[]) {
+  const child = makePotion(s, shot.potion, true);
+  // A child keeps its parent's Wide Mouth size even if a draft has changed the flask since.
+  child.r = shot.potion.r * BOUNCE.radius;
+  if (shot.potion.delivery === 'bolt') {
+    let next: Enemy | undefined;
+    for (const e of s.enemies) {
+      if (hit.includes(e.id) || !within(e, x, y, BOUNCE.jump)) continue;
+      if (!next || Math.hypot(e.x - x, e.y - y) < Math.hypot(next.x - x, next.y - y)) next = e;
+    }
+    if (next) launch(s, shot.flask, child, { x, y }, { x: next.x, y: next.y }, false, hit);
+    return;
+  }
+  const dx = shot.toX - shot.fromX, dy = shot.toY - shot.fromY;
+  const d = Math.hypot(dx, dy);
+  const ux = d ? dx / d : s.player.faceX, uy = d ? dy / d : s.player.faceY;
+  const to = { x: x + ux * BOUNCE.hop, y: y + uy * BOUNCE.hop };
+  clampFloor(to, 0);
+  launch(s, shot.flask, child, { x, y }, to, false);
+}
+
 function moveShots(s: State, events: GameEvent[]) {
   const landed: { shot: Shot; x: number; y: number }[] = [];
   for (const shot of s.shots) {
     shot.age++;
-    if (shot.kind === 'bomb') {
-      const t = Math.min(1, shot.age / BOMB.flight);
+    if (shot.potion.delivery === 'bomb') {
+      const t = Math.min(1, shot.age / BOMB_FLIGHT);
       shot.x = shot.fromX + (shot.toX - shot.fromX) * t;
       shot.y = shot.fromY + (shot.toY - shot.fromY) * t;
       if (t === 1) landed.push({ shot, x: shot.toX, y: shot.toY });
       continue;
     }
     const left = Math.hypot(shot.toX - shot.x, shot.toY - shot.y);
-    const k = Math.min(1, BOLT.speed / TPS / (left || 1));
+    const k = Math.min(1, BOLT_SPEED / TPS / (left || 1));
     const nx = shot.x + (shot.toX - shot.x) * k;
     const ny = shot.y + (shot.toY - shot.y) * k;
     let first: number | undefined;
@@ -188,8 +216,8 @@ function moveShots(s: State, events: GameEvent[]) {
       const t = sweep(shot.x, shot.y, nx, ny, cx, cy, r);
       if (t !== undefined && (first === undefined || t < first)) first = t;
     };
-    for (const e of s.enemies) consider(e.x, e.y, BOLT.hit);
-    for (const p of s.patches) if (p.element !== 'lightning' && p.expires > s.tick) consider(p.x, p.y, p.r);
+    for (const e of s.enemies) if (!shot.skip.includes(e.id)) consider(e.x, e.y, shot.potion.hit);
+    for (const p of s.patches) if (p.element !== shot.potion.element && p.expires > s.tick) consider(p.x, p.y, p.r);
     if (first !== undefined) {
       landed.push({ shot, x: shot.x + (nx - shot.x) * first, y: shot.y + (ny - shot.y) * first });
     } else if (k === 1) {
@@ -202,8 +230,12 @@ function moveShots(s: State, events: GameEvent[]) {
   const done = new Set(landed.map((l) => l.shot.id));
   s.shots = s.shots.filter((shot) => !done.has(shot.id));
   // Flask A resolves before flask B, then by projectile id.
-  landed.sort((a, b) => Number(a.shot.kind === 'bolt') - Number(b.shot.kind === 'bolt') || a.shot.id - b.shot.id);
-  for (const l of landed) impact(s, l.shot.kind === 'bomb' ? 'slime' : 'lightning', l.x, l.y, events);
+  landed.sort((a, b) => a.shot.flask - b.shot.flask || a.shot.id - b.shot.id);
+  for (const { shot, x, y } of landed) {
+    const hit = s.enemies.filter((e) => within(e, x, y, shot.potion.hit + GLOOP.radius)).map((e) => e.id);
+    impact(s, shot.potion, x, y, events);
+    if (shot.bounce) bounce(s, shot, x, y, hit);
+  }
 }
 
 function moveEnemies(s: State) {
@@ -211,8 +243,7 @@ function moveEnemies(s: State) {
   for (const e of s.enemies) {
     const dx = p.x - e.x, dy = p.y - e.y;
     const d = Math.hypot(dx, dy) || 1;
-    const slowed = s.patches.some((q) => q.element === 'slime' && Math.hypot(q.x - e.x, q.y - e.y) <= q.r);
-    const step = Math.min(d, (GLOOP.speed * (slowed ? PATCH.slow : 1)) / TPS);
+    const step = Math.min(d, (GLOOP.speed * speedFactor(s, e)) / TPS);
     e.x += (dx / d) * step;
     e.y += (dy / d) * step;
   }
@@ -234,11 +265,30 @@ function moveEnemies(s: State) {
 function contactDamage(s: State, events: GameEvent[]) {
   const p = s.player;
   if (p.invuln > 0 || p.dashLeft > 0) return;
-  if (!s.enemies.some((e) => Math.hypot(e.x - p.x, e.y - p.y) <= PLAYER.radius + GLOOP.radius)) return;
+  if (!s.enemies.some((e) => within(e, p.x, p.y, PLAYER.radius + GLOOP.radius))) return;
   p.hearts--;
   p.invuln = PLAYER.invuln;
   events.push({ type: 'hurt' });
   if (p.hearts <= 0) s.outcome = 'hearts';
+}
+
+/** Crystals in reach fly to the player. */
+function moveCrystals(s: State, events: GameEvent[]) {
+  const p = s.player;
+  s.crystals = s.crystals.filter((c) => {
+    const d = Math.hypot(p.x - c.x, p.y - c.y);
+    if (d <= CRYSTAL.reach) c.pulled = true;
+    if (!c.pulled) return true;
+    const step = CRYSTAL.speed / TPS;
+    if (d > step + PLAYER.radius) {
+      c.x += ((p.x - c.x) / d) * step;
+      c.y += ((p.y - c.y) / d) * step;
+      return true;
+    }
+    s.xp += c.xp;
+    events.push({ type: 'pickup' });
+    return false;
+  });
 }
 
 export const VENTS = [
@@ -259,7 +309,10 @@ function warnSpawn(s: State, x: number, y: number) {
 }
 
 export function addEnemy(s: State, x: number, y: number, hp = GLOOP.hp): Enemy {
-  const enemy = { id: s.nextId++, x, y, hp };
+  const enemy = {
+    id: s.nextId++, x, y, hp,
+    burnUntil: 0, burnAt: 0, chillUntil: 0, freezeUntil: 0, immuneUntil: 0, scorchAt: 0,
+  };
   s.enemies.push(enemy);
   return enemy;
 }
@@ -301,9 +354,7 @@ function spawn(s: State, events: GameEvent[]) {
   }
   if (s.tick < sec(30)) return;
 
-  const late = s.tick >= sec(60);
-  const rate = late ? 0.8 : 0.55;
-  const cap = late ? 18 : 12;
+  const { rate, cap } = SCHEDULE.filter((band) => s.tick >= band.from).pop()!;
   s.spawnBudget += rate / TPS;
   if (s.spawnBudget < s.groupSize) return;
   s.spawnBudget -= s.groupSize;
@@ -316,20 +367,22 @@ function spawn(s: State, events: GameEvent[]) {
 /** Level fixture: two connected puddles by the player's feet if they have not chained yet. */
 function leakyPipe(s: State, events: GameEvent[]) {
   const side = s.player.x < 240 ? 1 : -1;
+  const { element } = s.flasks[0];
   for (const gap of [26, 58]) {
     const spot = { x: s.player.x + side * gap, y: s.player.y };
     clampFloor(spot, 0);
     addPatch(s.patches, {
-      id: s.nextId++, element: 'slime', x: spot.x, y: spot.y, r: BOMB.radius,
+      id: s.nextId++, element, x: spot.x, y: spot.y, r: DELIVERIES.bomb.radius,
       born: s.tick, expires: s.tick + PATCH.life,
     });
-    events.push({ type: 'patch', element: 'slime', x: spot.x, y: spot.y });
+    events.push({ type: 'patch', element, x: spot.x, y: spot.y });
   }
 }
 
+/** Advance one tick. Nothing moves while a draft is open or after the round has ended. */
 export function step(s: State, input: Input): GameEvent[] {
   const events: GameEvent[] = [];
-  if (s.outcome) return events;
+  if (s.outcome || s.draft) return events;
   s.tick++;
   const p = s.player;
   if (p.invuln > 0) p.invuln--;
@@ -343,13 +396,18 @@ export function step(s: State, input: Input): GameEvent[] {
   throwPotions(s, input, events);
   popChains(s, events);
   moveShots(s, events); // all player damage lands before hostile contact
+  tickStatuses(s, events);
   moveEnemies(s);
   contactDamage(s, events);
   if (s.outcome) return events;
+  moveCrystals(s, events);
   spawn(s, events);
   if (s.tick >= ROUND_TICKS) {
     s.outcome = 'passed';
     s.score.hearts = 100 * p.hearts;
+    s.score.xp = s.crystals.reduce((sum, c) => sum + c.xp, s.xp);
+  } else {
+    maybeDraft(s, events);
   }
   return events;
 }

@@ -1,12 +1,19 @@
 import Phaser from 'phaser';
-import { BOMB, FLOOR, PATCH, PLAYER, ROUND_TICKS, TPS } from '../sim/constants';
+import { ELEMENTS, REACTIONS } from '../content/potions';
+import { sparkTarget } from '../sim/assist';
+import { BOMB_FLIGHT, CHAIN, FLOOR, PATCH, PLAYER, ROUND_TICKS, TPS } from '../sim/constants';
+import { chooseCard, draftCost, rerollDraft, skipDraft } from '../sim/draft';
 import { touching } from '../sim/reactions/patches';
-import { VENTS, aimPoint, createState, step, totalScore } from '../sim/sim';
-import type { GameEvent, Patch, State } from '../sim/types';
+import { VENTS, aimPoint, createState, makePotion, step, totalScore } from '../sim/sim';
+import type { Element, GameEvent, Patch, State } from '../sim/types';
 import { makeTextures } from './art';
+import { SYMBOL, cardText, recipe } from './cards';
 import { createInput } from './input';
 
-const INK = 0x201b38, PURPLE = 0x7746b8, CREAM = 0xfff0cf, LIME = 0x8ce84d, BOLT = 0xffd84a, FIRE = 0xff6942;
+const INK = 0x201b38, PURPLE = 0x7746b8, CREAM = 0xfff0cf, LIME = 0x8ce84d, BOLT = 0xffd84a, FIRE = 0xff6942, ICE = 0x56cff5;
+const COLOR: Record<Element, number> = { slime: LIME, lightning: BOLT, fire: FIRE, ice: ICE };
+/** A draft ignores presses this long, so a click meant for the fight picks nothing. */
+const CARD_DELAY_MS = 400;
 const STEP_MS = 1000 / TPS;
 
 const el = (id: string) => document.getElementById(id)!;
@@ -24,7 +31,8 @@ export default class GameScene extends Phaser.Scene {
   private paused = false;
   private menuDelay = 0;
   private chainTimer = 0;
-  private threwSlime = false;
+  private threwA = false;
+  private cardsReadyAt = 0;
 
   constructor() {
     super('play');
@@ -36,7 +44,11 @@ export default class GameScene extends Phaser.Scene {
     this.floor = this.add.graphics().setDepth(1);
     this.hero = this.add.image(0, 0, 'apprentice').setDepth(3);
     this.top = this.add.graphics().setDepth(4);
-    this.controls = createInput(el('stage'), () => this.setPaused(!this.paused));
+    this.controls = createInput(el('stage'), () => this.setPaused(!this.paused), () => this.state);
+    window.addEventListener('keydown', (e) => {
+      const index = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
+      if (index >= 0 && !e.repeat) this.pickCard(index);
+    });
     window.addEventListener('blur', () => this.setPaused(true));
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.setPaused(true); });
     const fromUrl = new URLSearchParams(location.search).get('seed');
@@ -52,7 +64,7 @@ export default class GameScene extends Phaser.Scene {
     this.paused = false;
     this.menuDelay = 0;
     this.chainTimer = 0;
-    this.threwSlime = false;
+    this.threwA = false;
     this.controls.clear();
     this.cameras.main.resetFX();
     el('menu').hidden = true;
@@ -65,12 +77,13 @@ export default class GameScene extends Phaser.Scene {
     if (this.paused) return;
     // At most five catch-up steps; anything longer is dropped, not simulated.
     this.accumulator = Math.min(this.accumulator + delta, STEP_MS * 5);
-    while (this.accumulator >= STEP_MS) {
+    while (this.accumulator >= STEP_MS && !this.state.draft) {
       this.accumulator -= STEP_MS;
       const events = step(this.state, this.controls.sample());
       for (const event of events) this.react(event);
     }
     this.render(delta);
+    if (this.state.draft && el('menu').hidden) this.showDraft();
     // Freeze for a moment on the final frame before the results card.
     if (this.state.outcome && el('menu').hidden) {
       this.menuDelay += delta;
@@ -79,7 +92,11 @@ export default class GameScene extends Phaser.Scene {
   }
 
   setPaused(paused: boolean) {
-    if (this.state.outcome || paused === this.paused) return;
+    // A draft has already stopped the game, and resuming must not dismiss it.
+    if (this.state.outcome || this.state.draft || paused === this.paused) {
+      if (paused) this.controls.clear();
+      return;
+    }
     this.paused = paused;
     this.controls.clear();
     if (!paused) {
@@ -87,7 +104,10 @@ export default class GameScene extends Phaser.Scene {
       (document.activeElement as HTMLElement | null)?.blur();
       return;
     }
-    this.showMenu('<h1>Paused</h1><p>WASD move · mouse aim · Space dash · Esc/P pause</p>', [
+    const help = el('stage').classList.contains('touch')
+      ? 'Drag left to move · drag right to throw · Spark and Dash buttons'
+      : 'WASD move · mouse aim · Space dash · Esc/P pause';
+    this.showMenu(`<h1>Paused</h1><p>${help}</p>`, [
       ['Resume', () => this.setPaused(false)],
       ['Restart', () => this.restart(newSeed())],
     ]);
@@ -96,7 +116,7 @@ export default class GameScene extends Phaser.Scene {
   private showMenu(html: string, actions: [string, () => void][]) {
     const menu = el('menu');
     menu.innerHTML = `${html}<div class="row"></div>`;
-    delete menu.dataset.results;
+    delete menu.dataset.guard;
     for (const [label, action] of actions) {
       const button = document.createElement('button');
       button.textContent = label;
@@ -107,32 +127,74 @@ export default class GameScene extends Phaser.Scene {
     menu.querySelector('button')!.focus();
   }
 
+  private showDraft() {
+    const s = this.state;
+    this.controls.clear();
+    this.accumulator = 0;
+    this.cardsReadyAt = performance.now() + CARD_DELAY_MS;
+    const ready = () => performance.now() >= this.cardsReadyAt;
+    const actions: [string, () => void][] = [];
+    if (s.rerolls > 0) actions.push(['Reroll', () => { if (ready() && rerollDraft(s)) this.showDraft(); }]);
+    const skip = s.player.hearts < PLAYER.hearts ? 'Skip (+1 heart)' : 'Skip (+100)';
+    actions.push([skip, () => { if (ready()) { skipDraft(s); this.closeDraft(); } }]);
+    this.showMenu('<h1>Pick an upgrade</h1><div class="cards"></div>', actions);
+
+    const menu = el('menu');
+    menu.dataset.guard = '';
+    s.draft!.cards.forEach((id, i) => {
+      const card = cardText(s, id);
+      const line = (v: typeof card.before) => `<span class="${v.element ?? ''}">${v.text}</span>`;
+      const button = document.createElement('button');
+      button.className = 'card';
+      button.innerHTML = `<kbd>${i + 1}</kbd><b>${card.title}</b>${line(card.before)}<span>↓</span>${line(card.after)}<small>${card.detail}</small>`;
+      button.onclick = () => this.pickCard(i);
+      menu.querySelector('.cards')!.append(button);
+    });
+    menu.querySelector<HTMLButtonElement>('.card')!.focus();
+  }
+
+  private pickCard(index: number) {
+    if (!this.state.draft || performance.now() < this.cardsReadyAt) return;
+    if (chooseCard(this.state, index)) this.closeDraft();
+  }
+
+  private closeDraft() {
+    this.controls.clear();
+    el('menu').hidden = true;
+    (document.activeElement as HTMLElement | null)?.blur();
+  }
+
   private showResults() {
     const s = this.state;
     const passed = s.outcome === 'passed';
     const seconds = Math.floor(s.tick / TPS);
     this.showMenu(
       `<h1>${passed ? 'Passed' : 'Out of hearts'}</h1>
-       <p>${passed ? 'You survived the 90 seconds.' : `A Gloop bumped you at ${seconds} s.`}</p>
+       <p>${passed ? 'You survived three minutes.' : `A Gloop bumped you at ${seconds} s.`}</p>
        <p>Longest chain: <strong id="best">${s.bestChain}</strong> · Chains: ${s.chainsTriggered}</p>
-       <p>Kills ${s.score.kills} + chains ${s.score.chains} + hearts ${s.score.hearts} = ${totalScore(s)}</p>
+       <p>${recipe(s.flasks[0])} · ${recipe(s.flasks[1])}</p>
+       <p>Kills ${s.score.kills} + chains ${s.score.chains} + hearts ${s.score.hearts} + skips ${s.score.skips} + crystals ${s.score.xp} = ${totalScore(s)}</p>
        <p>Seed ${s.seed}</p>`,
       [['Retry', () => this.restart(newSeed())], ['Same seed', () => this.restart(s.seed)]],
     );
-    el('menu').dataset.results = '';
+    el('menu').dataset.guard = '';
   }
 
   private react(event: GameEvent) {
-    if (event.type === 'throw' && event.kind === 'bomb') this.threwSlime = true;
+    if (event.type === 'throw' && event.flask === 0) this.threwA = true;
     if (event.type === 'impact') {
-      this.effects.push({ x: event.x, y: event.y, r: event.r, color: event.element === 'slime' ? LIME : BOLT, life: 160 });
+      this.effects.push({ x: event.x, y: event.y, r: event.r, color: COLOR[event.element], life: 160 });
     }
     if (event.type === 'kill') this.effects.push({ x: event.x, y: event.y, r: 10, color: CREAM, life: 200 });
     if (event.type === 'pop') {
-      this.effects.push({ x: event.x, y: event.y, r: 30, color: BOLT, life: 220 });
+      const reaction = REACTIONS.find((r) => r.id === event.reaction)!;
+      for (const element of reaction.pair) {
+        const r = element === reaction.pair[0] ? event.r : event.r * 0.7;
+        this.effects.push({ x: event.x, y: event.y, r, color: COLOR[element], life: 220 });
+      }
       if (event.index === event.size - 1 && event.size > 1) {
         const label = el('chain');
-        label.textContent = `${event.size}× CONDUCTOR!`;
+        label.textContent = `${event.size}× ${reaction.name.toUpperCase()}!`;
         label.style.left = `${Phaser.Math.Clamp(event.x, 90, 390) / 4.8}%`;
         label.style.top = `${Math.max(event.y, 65) / 2.7}%`;
         this.chainTimer = 1200;
@@ -162,18 +224,32 @@ export default class GameScene extends Phaser.Scene {
     const g = this.floor;
     const { patches, tick } = this.state;
     const fade = (p: Patch) => Math.min(1, (p.expires - tick) / PATCH.fade);
+    // Hot Jam: a striped ember decal, visibly not fuel.
+    for (const h of this.state.hazards) {
+      g.fillStyle(FIRE, 0.18).fillCircle(h.x, h.y, h.r);
+      g.lineStyle(2, FIRE, 0.6);
+      for (let dx = -h.r + 5; dx < h.r; dx += 8) {
+        const half = Math.sqrt(h.r * h.r - dx * dx) * 0.8;
+        g.lineBetween(h.x + dx - 3, h.y + half, h.x + dx + 3, h.y - half);
+      }
+    }
     for (const p of patches) {
       const k = fade(p);
-      const color = p.element === 'slime' ? LIME : BOLT;
+      const color = COLOR[p.element];
       const r = p.r * (0.6 + 0.4 * k);
       g.fillStyle(color, 0.28 * k).fillCircle(p.x, p.y, r);
       g.lineStyle(1, color, 0.8 * k).strokeCircle(p.x, p.y, r);
       g.lineStyle(1, color, k);
+      // Each element has its own shape as well as its colour.
       if (p.element === 'slime') {
         g.strokeCircle(p.x - 6, p.y + 3, 3).strokeCircle(p.x + 5, p.y + 5, 2).strokeCircle(p.x + 2, p.y - 6, 4);
-      } else {
+      } else if (p.element === 'lightning') {
         g.lineBetween(p.x - 5, p.y - 6, p.x + 3, p.y - 2).lineBetween(p.x + 3, p.y - 2, p.x - 3, p.y + 2)
           .lineBetween(p.x - 3, p.y + 2, p.x + 5, p.y + 6);
+      } else if (p.element === 'fire') {
+        g.strokeTriangle(p.x - 6, p.y + 5, p.x + 6, p.y + 5, p.x + 1, p.y - 8).lineBetween(p.x - 2, p.y + 5, p.x, p.y - 1);
+      } else {
+        g.strokeTriangle(p.x - 6, p.y, p.x, p.y - 7, p.x + 6, p.y).strokeTriangle(p.x - 6, p.y, p.x, p.y + 7, p.x + 6, p.y);
       }
     }
     // Bright seams between linked neighbours of the same element.
@@ -183,7 +259,7 @@ export default class GameScene extends Phaser.Scene {
         if (a.element !== b.element || !touching(a, b)) continue;
         const k = Math.min(fade(a), fade(b));
         g.lineStyle(5 * k, INK, k).lineBetween(a.x, a.y, b.x, b.y);
-        g.lineStyle(3 * k, BOLT, k).lineBetween(a.x, a.y, b.x, b.y);
+        g.lineStyle(3 * k, COLOR[a.element], k).lineBetween(a.x, a.y, b.x, b.y);
         g.fillStyle(CREAM, k).fillCircle(a.x, a.y, 2).fillCircle(b.x, b.y, 2);
       }
     }
@@ -210,7 +286,12 @@ export default class GameScene extends Phaser.Scene {
         this.gloops.set(e.id, sprite);
       }
       const squash = Math.sin((s.tick + e.id * 7) / 7) * 0.12;
-      sprite.setPosition(Math.round(e.x), Math.round(e.y)).setScale(1 + squash, 1 - squash);
+      const frozen = e.freezeUntil > s.tick;
+      sprite.setPosition(Math.round(e.x), Math.round(e.y))
+        .setScale(frozen ? 1 : 1 + squash, frozen ? 1 : 1 - squash)
+        .setTint(frozen ? ICE : e.burnUntil > s.tick ? 0xffa080 : e.chillUntil > s.tick ? 0xc8f0ff : 0xffffff);
+      if (frozen) this.top.lineStyle(1, CREAM).strokeRect(e.x - 8, e.y - 7, 16, 14);
+      if (e.burnUntil > s.tick) this.top.fillStyle(FIRE).fillTriangle(e.x - 3, e.y - 6, e.x + 3, e.y - 6, e.x, e.y - 11 - (s.tick % 12 < 6 ? 2 : 0));
     }
     for (const [id, sprite] of this.gloops) {
       if (alive.has(id)) continue;
@@ -218,21 +299,34 @@ export default class GameScene extends Phaser.Scene {
       this.gloops.delete(id);
     }
 
-    // Landing circle: dotted, at the point the throw will actually reach.
-    const aim = aimPoint(p, this.controls.aim.x, this.controls.aim.y);
-    for (let i = 0; i < 16; i += 2) {
-      const a = (i / 16) * Math.PI * 2;
-      this.floor.lineStyle(1, CREAM, 0.8).beginPath().arc(aim.x, aim.y, BOMB.radius, a, a + 0.3).strokePath();
+    for (const c of s.crystals) {
+      this.floor.fillStyle(CREAM).fillTriangle(c.x - 3, c.y, c.x + 3, c.y, c.x, c.y - 4)
+        .fillStyle(PURPLE).fillTriangle(c.x - 3, c.y, c.x + 3, c.y, c.x, c.y + 4);
     }
 
+    // Landing circle: dotted, at the point the throw will actually reach.
+    const touch = el('stage').classList.contains('touch');
+    if (!touch || this.controls.aiming) {
+      const aim = aimPoint(p, this.controls.aim.x, this.controls.aim.y);
+      const radius = makePotion(s, s.flasks[0]).r;
+      for (let i = 0; i < 16; i += 2) {
+        const a = (i / 16) * Math.PI * 2;
+        this.floor.lineStyle(1, CREAM, 0.8).beginPath().arc(aim.x, aim.y, radius, a, a + 0.3).strokePath();
+      }
+    }
+    // White ring: where the Spark button will fire.
+    const target = touch ? sparkTarget(s) : undefined;
+    if (target) this.top.lineStyle(2, 0xffffff).strokeCircle(target.x, target.y, 9);
+
     for (const shot of s.shots) {
-      if (shot.kind === 'bomb') {
-        const lift = Math.sin((shot.age / BOMB.flight) * Math.PI) * 22;
+      const color = COLOR[shot.potion.element];
+      if (shot.potion.delivery === 'bomb') {
+        const lift = Math.sin((shot.age / BOMB_FLIGHT) * Math.PI) * 22;
         this.top.fillStyle(INK, 0.5).fillCircle(shot.x, shot.y, 3);
-        this.top.fillStyle(INK).fillCircle(shot.x, shot.y - lift, 5).fillStyle(LIME).fillCircle(shot.x, shot.y - lift, 4);
+        this.top.fillStyle(INK).fillCircle(shot.x, shot.y - lift, 5).fillStyle(color).fillCircle(shot.x, shot.y - lift, 4);
       } else {
         const angle = Math.atan2(shot.toY - shot.fromY, shot.toX - shot.fromX);
-        this.top.lineStyle(3, BOLT).lineBetween(shot.x, shot.y, shot.x - Math.cos(angle) * 9, shot.y - Math.sin(angle) * 9);
+        this.top.lineStyle(3, color).lineBetween(shot.x, shot.y, shot.x - Math.cos(angle) * 9, shot.y - Math.sin(angle) * 9);
         this.top.fillStyle(CREAM).fillCircle(shot.x, shot.y, 2);
       }
     }
@@ -241,7 +335,7 @@ export default class GameScene extends Phaser.Scene {
     for (const chain of s.chains) {
       const from = chain.pops[chain.next - 1], to = chain.pops[chain.next];
       if (!from || !to) continue;
-      const t = 1 - Math.max(0, chain.nextTick - s.tick) / 3;
+      const t = 1 - Math.max(0, chain.nextTick - s.tick) / CHAIN.popEvery;
       this.top.lineStyle(2, BOLT);
       for (let i = chain.next; i < chain.pops.length; i++) {
         this.top.lineBetween(chain.pops[i - 1].x, chain.pops[i - 1].y, chain.pops[i].x, chain.pops[i].y);
@@ -276,17 +370,29 @@ export default class GameScene extends Phaser.Scene {
     text('dash', p.dashCooldown ? `Dash ${(p.dashCooldown / TPS).toFixed(1)}` : 'Dash ready');
     text('timer', `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
     text('score', String(totalScore(s)));
+    const touch = el('stage').classList.contains('touch');
+    text('xp', `XP ${s.xp}/${draftCost(s)}`);
+    const [a, b] = s.flasks;
+    const flask = (id: string, key: string, f: State['flasks'][0]) => {
+      text(id, `${key} ${recipe(f)}`);
+      el(id).className = f.element;
+    };
+    flask('flaskA', touch ? 'Drag' : 'LMB', a);
+    flask('flaskB', touch ? 'Spark' : 'RMB/E', b);
     el('flaskA').classList.toggle('cooling', p.cooldownA > 0);
     el('flaskB').classList.toggle('cooling', p.cooldownB > 0);
 
     // Hints follow actions and stop for good once a real chain (2+) has happened.
-    const slime = s.patches.filter((q) => q.element === 'slime');
-    const linked = slime.some((a, i) => slime.slice(i + 1).some((b) => touching(a, b)));
+    const fuel = s.patches.filter((q) => q.element === a.element);
+    const linked = fuel.some((q, i) => fuel.slice(i + 1).some((r) => touching(q, r)));
+    const thing = a.element === 'slime' ? 'goo' : ELEMENTS[a.element].name.toLowerCase();
     let hint = '';
     if (s.bestChain < 2 && !s.outcome) {
-      if (linked) hint = '⚡ Spark the goo! Right button or E';
-      else if (!this.threwSlime) hint = 'Hold left button to throw goo. WASD to move.';
-      else if (s.tick > 8 * TPS) hint = 'Make two puddles touch.';
+      const spark = touch ? 'Tap Spark' : 'Right button or E';
+      if (linked) hint = `${SYMBOL[b.element]} ${a.element === 'slime' && b.element === 'lightning' ? 'Spark the goo' : 'Set it off'}! ${spark}`;
+      else if (!this.threwA) {
+        hint = touch ? `Drag right to throw ${thing}. Drag left to move.` : `Hold left button to throw ${thing}. WASD to move.`;
+      } else if (s.tick > 8 * TPS) hint = 'Make two puddles touch.';
     }
     text('hint', hint);
   }

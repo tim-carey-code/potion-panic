@@ -8,8 +8,8 @@ body { display: grid; place-items: center; }
 #hearts { color: #ff6942; letter-spacing: 0.3cqw; font-size: 2.6cqw; }
 #timer { position: absolute; left: 50%; transform: translateX(-50%); font-size: 3cqw; }
 #score { margin-left: auto; }
-#flasks { display: flex; gap: 1cqw; font-size: 1.5cqw; }
-#flasks span { padding: 0.3cqw 0.7cqw; border: 0.2cqw solid; }
+#flasks { display: flex; flex-direction: column; align-items: flex-end; gap: 0.25cqw; font-size: 1.35cqw; white-space: nowrap; }
+#flasks span { padding: 0 0.7cqw; border: 0.2cqw solid; }
 #flaskA { color: #8ce84d; }
 #flaskB { color: #ffd84a; }
 #flasks .cooling { opacity: 0.4; }
@@ -23,3 +23,27 @@ body { display: grid; place-items: center; }
 #menu button { font: inherit; min-height: 44px; min-width: 44px; padding: 0.5cqw 2cqw; background: #7746b8; color: #fff0cf; border: 2px solid #fff0cf; cursor: pointer; }
 #menu button:focus-visible { outline: 3px solid #ffd84a; outline-offset: 2px; }
 #menu .row { display: flex; gap: 1cqw; }
+
+/* Draft cards. */
+#menu .cards { display: flex; gap: 1.2cqw; align-items: stretch; }
+#menu button.card { width: 28cqw; display: flex; flex-direction: column; align-items: center; gap: 0.8cqw; padding: 1.2cqw; background: #2c2649; font-size: 1.7cqw; }
+#menu .card b { font-size: 2.3cqw; color: #ffd84a; }
+#menu .card small { font-size: 1.5cqw; line-height: 1.35; }
+#menu .card kbd { align-self: flex-start; font: inherit; border: 1px solid; padding: 0 0.6cqw; }
+.slime { color: #8ce84d; } .lightning { color: #ffd84a; } .fire { color: #ff6942; } .ice { color: #56cff5; }
+
+/* Keep card text readable on a small phone. */
+@container (max-width: 720px) {
+  #menu button.card { width: 30cqw; gap: 0.4cqw; padding: 0.8cqw; font-size: 2.2cqw; }
+  #menu .card small { font-size: 2.1cqw; line-height: 1.25; }
+  #menu .card b { font-size: 2.6cqw; }
+  #flasks { font-size: 1.6cqw; }
+}
+
+/* Touch controls, shown once a touchscreen is in use. */
+#touch { display: none; }
+#stage.touch #touch { display: block; }
+#touch button { position: absolute; font: inherit; font-size: 2.2cqw; min-width: 44px; min-height: 44px; background: #7746b833; color: #fff0cf; border: 2px solid #fff0cf99; border-radius: 50%; touch-action: none; }
+#touch-spark { right: 4%; bottom: 8%; width: 14cqw; height: 14cqw; }
+#touch-dash { left: 4%; bottom: 8%; width: 9cqw; height: 9cqw; }
+#touch-pause { right: 1.5%; top: 13%; }

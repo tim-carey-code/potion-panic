@@ -1,28 +1,30 @@
-# Potion Panic · milestone 0
+# Potion Panic · milestone 1
 
-A 90-second prototype of the reaction: throw slime, link the puddles, spark them.
-Design: `Potion-Panic-Game-Plan.md`. Agent skills revision: `skills-lock.json`.
+A three-minute run: throw potions, link the puddles, set them off, and pick upgrades that change
+the next throw. Design: `Potion-Panic-Game-Plan.md`. Brief: `docs/milestone-1.md`. Agent skills
+revision: `skills-lock.json`.
 
 ```sh
 npm install
 npm run dev        # http://localhost:5317  (add ?seed=1234 to repeat a room)
 npm test           # simulation tests
-npm run test:e2e   # browser smoke test (uses /usr/bin/chromium if present)
+npm run test:e2e   # browser tests (uses /usr/bin/chromium if present)
 npm run build      # type check and production build into dist/
 ```
 
-Controls: WASD/arrows move · mouse aim · left = Slime Bomb · right or E = Lightning Bolt ·
-Space dash · Esc/P pause.
+Controls: WASD/arrows move · mouse aim · left = flask A · right or E = flask B ·
+Space dash · 1/2/3 pick a card · Esc/P pause.
+Touch (landscape): drag the left half to move, the right half to aim and throw A, tap the right
+half to throw A at the nearest Gloop, plus Spark, Dash and pause buttons.
 
-Layout: `src/sim/` is the fixed-tick rules with no Phaser import; `src/client/` draws it.
+Layout: `src/content/` holds the potion tables, `src/sim/` the fixed-tick rules with no Phaser
+import, and `src/client/` draws them.
 
 ## Choices made where the plan was silent or out of scope
 - A bolt flies to the landing circle, not past it (so the reticle stays truthful).
-- Surviving 90 s counts as "Passed" and earns 100 per heart.
-- No XP, drafts, heart drops or sound yet.
-- Spawn rate steps from 0.55/s to 0.8/s at 1:00, as in the ten-minute schedule.
+- Surviving three minutes counts as "Passed" and earns 100 per heart.
+- No heart drops, other enemies or sound yet.
+- See also "Decisions where the plan is silent" in `docs/milestone-1.md`.
 
 ## Not yet verified
-- **The exit criterion**: 4 of 5 fresh testers deliberately repeating a three-patch chain.
-- Difficulty tuning beyond one playtest by the owner, who approved the gameplay as fun.
-- Firefox, Safari, touch devices, frame-time budgets.
+Everything that needs a person is listed in `docs/playtest-checklist.md`.
