@@ -145,6 +145,26 @@ describe('Conductor', () => {
     run(s, 30);
     expect(s.bestChain).toBe(3);
   });
+
+  it('is set off by a bolt passing over a puddle short of its target', () => {
+    const s = room();
+    s.player.x = 60;
+    s.player.y = 100;
+    row(s, [100, 130]);
+    step(s, { ...idle, fireB: true, aimX: 200, aimY: 100 });
+    run(s, 30);
+    expect(s.bestChain).toBe(2);
+  });
+
+  it('stops a bolt on a creature in its path', () => {
+    const s = room();
+    s.player.x = 60;
+    s.player.y = 100;
+    const inTheWay = addEnemy(s, 110, 100, 1000);
+    step(s, { ...idle, fireB: true, aimX: 200, aimY: 100 });
+    run(s, 30);
+    expect(inTheWay.hp).toBeLessThan(1000);
+  });
 });
 
 describe('player', () => {

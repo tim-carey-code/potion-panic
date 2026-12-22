@@ -6,8 +6,6 @@ export function createInput(stage: HTMLElement, onPause: () => void) {
   const buttons = new Set<number>();
   // Presses shorter than a tick still count once.
   let latchA = false, latchB = false, latchDash = false;
-  // A held or tapped Space must be released before it can dash again.
-  let spaceArmed = true;
   const aim = { x: 300, y: 150 };
   const gameKeys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyE'];
 
@@ -38,21 +36,23 @@ export function createInput(stage: HTMLElement, onPause: () => void) {
       if (!e.repeat) onPause();
       return;
     }
-    if ((e.target as HTMLElement).closest('button')) {
-      // Space on a focused menu button must not click it: a fresh tap right
-      // after death would otherwise hit Retry and skip the results screen.
-      if (e.code === 'Space') e.preventDefault();
+    const target = e.target as HTMLElement;
+    if (target.closest('button')) {
+      // On the results card a tap meant as a dash would hit Retry and skip it.
+      // A Space still held from play must not click any menu button either.
+      if (e.code === 'Space' && (e.repeat || target.closest('[data-results]'))) e.preventDefault();
       return;
     }
     if (!gameKeys.includes(e.code)) return;
     e.preventDefault();
     keys.add(e.code);
-    if (e.code === 'Space' && !e.repeat && spaceArmed) { latchDash = true; spaceArmed = false; }
+    if (e.code === 'Space' && !e.repeat) latchDash = true;
     if (e.code === 'KeyE' && !e.repeat) latchB = true;
   });
   window.addEventListener('keyup', (e) => {
     keys.delete(e.code);
-    if (e.code === 'Space') spaceArmed = true;
+    // Backstop in case a browser clicks on keyup despite a prevented keydown.
+    if (e.code === 'Space' && (e.target as HTMLElement).closest('[data-results]')) e.preventDefault();
   });
 
   const held = (...codes: string[]) => Number(codes.some((c) => keys.has(c)));

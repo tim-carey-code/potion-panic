@@ -96,6 +96,7 @@ export default class GameScene extends Phaser.Scene {
   private showMenu(html: string, actions: [string, () => void][]) {
     const menu = el('menu');
     menu.innerHTML = `${html}<div class="row"></div>`;
+    delete menu.dataset.results;
     for (const [label, action] of actions) {
       const button = document.createElement('button');
       button.textContent = label;
@@ -118,6 +119,7 @@ export default class GameScene extends Phaser.Scene {
        <p>Seed ${s.seed}</p>`,
       [['Retry', () => this.restart(newSeed())], ['Same seed', () => this.restart(s.seed)]],
     );
+    el('menu').dataset.results = '';
   }
 
   private react(event: GameEvent) {

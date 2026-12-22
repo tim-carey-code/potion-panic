@@ -97,6 +97,8 @@ test('a single pop keeps the tutorial, and Space cannot skip the results', async
     const s = (window as any).game.scene.getScene('play').state;
     s.player.hearts = 1;
   });
+  // Space goes down during play and stays down through death.
+  await page.keyboard.down('Space');
   await page.waitForFunction(() => {
     const s = (window as any).game.scene.getScene('play').state;
     if (s.enemies.length) { s.player.x = s.enemies[0].x; s.player.y = s.enemies[0].y; s.player.invuln = 0; }
@@ -105,18 +107,58 @@ test('a single pop keeps the tutorial, and Space cannot skip the results', async
   await page.waitForTimeout(800); // the 600 ms freeze plus the results menu
   await expect(page.getByRole('heading', { name: 'Out of hearts' })).toBeVisible();
 
-  // A fresh Space tap over the focused Retry button must not click it.
-  await page.keyboard.press('Space');
+  // Releasing it over the focused Retry button must not click it.
+  await page.keyboard.up('Space');
   await page.waitForTimeout(200);
   await expect(page.getByRole('heading', { name: 'Out of hearts' })).toBeVisible();
-  // A held Space released over the button must not click it either.
-  await page.keyboard.down('Space');
-  await page.keyboard.up('Space');
+  // A fresh tap must not click it either.
+  await page.keyboard.press('Space');
   await page.waitForTimeout(200);
   await expect(page.getByRole('heading', { name: 'Out of hearts' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Retry' }).click();
   await ticks(page, 1);
   expect((await state(page)).player.hearts).toBe(5);
+
+  // After a results card, Space still works on the pause menu.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Resume' }).press('Space');
+  await expect(page.locator('#menu')).toBeHidden();
   expect(errors).toEqual([]);
+});
+
+test('Space resumes from pause, and a lost keyup does not eat the next dash', async ({ page }) => {
+  await page.goto('/?seed=1234');
+  await page.waitForFunction(() => (window as any).game?.scene.getScene('play')?.state?.tick > 5);
+
+  // Synthetic keydowns, so Playwright's own keyboard never thinks Space is held.
+  const spaceDown = () => page.evaluate(() => {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }));
+  });
+  await spaceDown();
+  await ticks(page, 5);
+  expect((await state(page)).player.dashCooldown).toBeGreaterThan(0);
+  // The window loses focus while Space is down, so its keyup never arrives.
+  await page.evaluate(() => { window.dispatchEvent(new Event('blur')); });
+  // Resume by click: a Space press here would supply the missing keyup.
+  await page.getByRole('button', { name: 'Resume' }).click();
+  await page.waitForFunction(
+    () => (window as any).game.scene.getScene('play').state.player.dashCooldown === 0);
+
+  await spaceDown();
+  await ticks(page, 2);
+  expect((await state(page)).player.dashCooldown).toBeGreaterThan(0);
+
+  // A Space still held from play auto-repeats onto the menu and must not resume.
+  await page.keyboard.down('Space');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Resume' }).focus();
+  await page.keyboard.down('Space'); // Playwright marks this one as a repeat
+  await page.keyboard.up('Space');
+  await page.waitForTimeout(200);
+  await expect(page.locator('#menu')).toBeVisible();
+
+  // A fresh press on the pause menu still works as a button press.
+  await page.getByRole('button', { name: 'Resume' }).press('Space');
+  await expect(page.locator('#menu')).toBeHidden();
 });
