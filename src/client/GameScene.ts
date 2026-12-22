@@ -53,7 +53,7 @@ export default class GameScene extends Phaser.Scene {
     window.addEventListener('blur', () => this.setPaused(true));
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.setPaused(true); });
     // Held upright, a phone shows only the "turn your phone" screen.
-    const upright = matchMedia('(orientation: portrait) and (pointer: coarse)');
+    const upright = matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 600px)');
     upright.addEventListener('change', () => { if (upright.matches) this.setPaused(true); });
     const fromUrl = new URLSearchParams(location.search).get('seed');
     this.restart(fromUrl === null ? newSeed() : Number(fromUrl) >>> 0);

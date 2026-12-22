@@ -53,6 +53,9 @@ test('left thumb moves while the right thumb throws, and the buttons work', asyn
   expect(during.player.x).toBeGreaterThan(before.x + 20);
   expect(during.shots.length + during.patches.length).toBeGreaterThan(0);
   expect(await centre(page, '#stick')).toEqual([20, 250]);
+  await expect(page.locator('#stick')).toHaveClass('held');
+  await expect(page.locator('#touch-a')).toHaveClass(/held/);
+  expect((await centre(page, '#stick i'))[0]).toBeGreaterThan(50); // the knob follows the thumb
   await page.screenshot({ path: 'test-results/9-touch.png' });
   await touch('touchEnd', []);
   await ticks(page, 40);
@@ -113,43 +116,110 @@ test('the throw button aims itself, and by hand when dragged', async ({ page }) 
   await ready(page);
   const touch = await toucher(page);
   const [x, y] = await centre(page, '#touch-a');
-  const landed = async () => {
-    await page.waitForFunction(() => (window as any).game.scene.getScene('play').state.patches.length > 0);
-    const s = await state(page);
-    return { dx: s.patches[0].x - s.player.x, dy: s.patches[0].y - s.player.y };
-  };
+  // Every landing since the last call, relative to the player, who stands still.
+  await page.evaluate(() => {
+    const scene = (window as any).game.scene.getScene('play'), react = scene.react;
+    (window as any).landings = [];
+    scene.react = (e: any) => {
+      if (e.type === 'impact') (window as any).landings.push({ dx: e.x - scene.state.player.x, dy: e.y - scene.state.player.y });
+      react.call(scene, e);
+    };
+  });
+  const landings = () => page.evaluate(() => (window as any).landings.splice(0) as { dx: number; dy: number }[]);
 
   // A quick tap throws once, at the Gloop on the left.
   await oneGloop(page, -90, 0);
   await touch('touchStart', [[1, x, y]]);
   await touch('touchEnd', []);
-  expect((await landed()).dx).toBeLessThan(-60);
-  await ticks(page, 40);
-  expect((await state(page)).patches).toHaveLength(1);
+  await ticks(page, 60);
+  const tap = await landings();
+  expect(tap).toHaveLength(1);
+  expect(tap[0].dx).toBeLessThan(-60);
 
   // A thumb that wobbles a little still aims itself.
   await oneGloop(page, -90, 0);
   await touch('touchStart', [[2, x, y]]);
-  await touch('touchMove', [[2, x + 15, y]]);
-  expect((await landed()).dx).toBeLessThan(-60);
+  await touch('touchMove', [[2, x + 12, y]]);
+  await ticks(page, 60);
   await touch('touchEnd', []);
   await ticks(page, 40);
+  const wobble = await landings();
+  expect(wobble.length).toBeGreaterThan(1);
+  for (const l of wobble) expect(l.dx).toBeLessThan(-60);
 
-  // Dragged up, it lands above the player whatever the Gloop does.
+  // Dragged up, every throw goes up, the first one included, and also while the thumb sweeps
+  // back through the middle of the button.
+  await oneGloop(page, -90, 0);
   await touch('touchStart', [[3, x, y]]);
   await touch('touchMove', [[3, x, y - 60]]);
   await ticks(page, 40);
-  await oneGloop(page, -90, 0);
-  const manual = await landed();
+  await touch('touchMove', [[3, x, y - 2]]);
+  await ticks(page, 40);
   await touch('touchEnd', []);
-  expect(manual.dy).toBeLessThan(-60);
-  expect(Math.abs(manual.dx)).toBeLessThan(5);
+  await ticks(page, 40);
+  const manual = await landings();
+  expect(manual.length).toBeGreaterThan(1);
+  for (const l of manual) {
+    expect(Math.abs(l.dx)).toBeLessThan(5);
+    expect(l.dy).toBeLessThan(-15);
+  }
+  expect(manual[0].dy).toBeLessThan(-60);
 });
 
-for (const size of [{ width: 568, height: 320 }, { width: 734, height: 330 }, { width: 852, height: 393 }]) {
-  test(`touch buttons are on screen and apart at ${size.width}x${size.height}`, async ({ page }) => {
+test('a second finger can use the menus, and a held stick does not outlive them', async ({ page }) => {
+  await ready(page);
+  const touch = await toucher(page);
+  await oneGloop(page, 0, -100);
+  await touch('touchStart', [[1, 100, 250]]);
+  await touch('touchMove', [[1, 160, 250]]);
+  await ticks(page, 5);
+  await page.evaluate(() => { (window as any).game.scene.getScene('play').state.xp = 12; });
+  await expect(page.locator('.card')).toHaveCount(3);
+  await page.waitForTimeout(450);
+  const card = await centre(page, '.card:last-child');
+  await touch('touchStart', [[1, 160, 250], [2, ...card]]);
+  await touch('touchEnd', [[2, ...card]]); // names the finger that lifts
+  await expect(page.locator('#menu')).toBeHidden();
+  const s = await state(page);
+  expect(s.passives.shoes).toBe(1);
+  await ticks(page, 20);
+  expect((await state(page)).player.x).toBe(s.player.x);
+  await touch('touchEnd', []);
+
+  // A finger that slides off a button does not press it.
+  await page.locator('#touch-pause').tap();
+  const resume = await centre(page, '#menu button:first-child');
+  await touch('touchStart', [[3, ...resume]]);
+  await touch('touchMove', [[3, 10, 10]]);
+  await touch('touchEnd', []);
+  await expect(page.locator('#menu')).toBeVisible();
+});
+
+test('the page asks iPhone Safari for the visible area and no long-press menu', async ({ page }) => {
+  await ready(page);
+  await expect(page.locator('meta[name=viewport]')).toHaveAttribute('content', /viewport-fit=cover/);
+  const css = await page.evaluate(() => [...document.styleSheets].flatMap((s) => [...s.cssRules]).map((r) => r.cssText).find((t) => t.startsWith('#stage {')));
+  expect(css).toContain('dvh');
+  await page.evaluate(() => window.addEventListener('touchstart', (e) => { (window as any).prevented = e.defaultPrevented; }));
+  await page.locator('#touch-a').tap();
+  expect(await page.evaluate(() => (window as any).prevented)).toBe(true);
+});
+
+const NOTCH = { left: 59, right: 59, top: 0, bottom: 21 };
+for (const { insets, ...size } of [
+  { width: 568, height: 320, insets: null }, { width: 734, height: 330, insets: null },
+  { width: 852, height: 393, insets: null }, { width: 852, height: 340, insets: NOTCH }, { width: 852, height: 393, insets: NOTCH },
+  { width: 760, height: 393, insets: NOTCH }, // squarer, so the notch limits the width
+]) {
+  test(`touch buttons are on screen and apart at ${size.width}x${size.height}${insets ? ' with a notch' : ''}`, async ({ page }) => {
     await page.setViewportSize(size);
+    if (insets) await (await page.context().newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride' as any, { insets });
     await ready(page);
+    const side = insets?.left ?? 0;
+    const stage = (await page.locator('#stage').boundingBox())!;
+    expect(stage.x).toBeGreaterThanOrEqual(side);
+    expect(stage.x + stage.width).toBeLessThanOrEqual(size.width - side + 0.1);
+    expect(stage.y + stage.height).toBeLessThanOrEqual(size.height + 0.1);
     await page.screenshot({ path: `test-results/11-buttons-${size.width}.png` });
     const boxes = await page.evaluate(() => [...document.querySelectorAll('#touch button, #stick')].map((e) => {
       const r = e.getBoundingClientRect();
@@ -168,10 +238,10 @@ for (const size of [{ width: 568, height: 320 }, { width: 734, height: 330 }, { 
     expect(covered).toEqual([]);
     for (const [i, a] of boxes.entries()) {
       expect(a.r, a.id).toBeGreaterThanOrEqual(22);
-      expect(a.x - a.r, a.id).toBeGreaterThanOrEqual(0);
+      expect(a.x - a.r, a.id).toBeGreaterThanOrEqual(side);
       expect(a.y - a.r, a.id).toBeGreaterThanOrEqual(0);
-      expect(a.x + a.r, a.id).toBeLessThanOrEqual(size.width);
-      expect(a.y + a.r, a.id).toBeLessThanOrEqual(size.height);
+      expect(a.x + a.r, a.id).toBeLessThanOrEqual(size.width - side);
+      expect(a.y + a.r, a.id).toBeLessThanOrEqual(size.height - (insets?.bottom ?? 0));
       for (const b of boxes.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.y - b.y), `${a.id} ${b.id}`).toBeGreaterThan(a.r + b.r);
     }
   });

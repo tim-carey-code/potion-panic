@@ -14,11 +14,12 @@ Task brief for milestone 1 of `Potion-Panic-Game-Plan.md`.
   one passive, one wildcard. Socket cards swap an element or a delivery, or add Bounce.
 - A 180 s round with the plan's spawn rates up to 3:00.
 - Minimal landscape touch controls, so a real touchscreen can be tried (plan, "Milestones"):
-  move and aim sticks, quick tap, Spark with its white target ring, Dash and Pause.
+  a move stick, one throw button per flask (A aims itself or by dragging, B picks its target with
+  a white ring), Dash and Pause. An upright phone is asked to turn sideways.
 
 ## Out of scope
 Trap, Split, Lingering, the other ten passives, automatic flask B and optional desktop assist, other enemies, the boss, hearts on the floor,
-journal, sound, final art, settings, saves, portrait layout and its rotate prompt.
+journal, sound, final art, settings, saves, a playable portrait layout.
 
 ## Acceptance checks
 1. Each of the six element pairs triggers its named reaction in both orders.

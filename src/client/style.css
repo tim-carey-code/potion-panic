@@ -43,7 +43,7 @@ body { display: grid; place-items: center; height: 100vh; height: 100dvh; touch-
 
 /* Touch controls, shown once a touchscreen is in use. They sit on the screen, not the stage,
    so they can use the side bars. */
-#touch { display: none; --right: max(14px, env(safe-area-inset-right)); --bottom: max(14px, env(safe-area-inset-bottom)); }
+#touch { display: none; position: absolute; --right: max(14px, env(safe-area-inset-right)); --bottom: max(14px, env(safe-area-inset-bottom)); }
 body.touch #touch { display: block; }
 body:has(#menu:not([hidden])) #touch { display: none; }
 #touch button { position: fixed; box-sizing: border-box; padding: 0; font: inherit; font-size: 12px; background: #7746b833; color: #fff0cf; border: 2px solid #fff0cf99; border-radius: 50%; touch-action: none; }
@@ -64,7 +64,8 @@ body.touch #hint { bottom: auto; top: 14%; }
 #stick i { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%; background: #fff0cf66; }
 
 #rotate { display: none; }
-@media (orientation: portrait) and (pointer: coarse) {
+/* Phones only: an upright tablet has room to play. */
+@media (orientation: portrait) and (pointer: coarse) and (max-width: 600px) {
   #rotate { position: fixed; inset: 0; z-index: 10; padding: 24px; background: #201b38; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; font-size: 16px; }
   #rotate span { font-size: 72px; color: #8ce84d; }
   #rotate h1 { margin: 0; font-size: 26px; color: #ffd84a; }
