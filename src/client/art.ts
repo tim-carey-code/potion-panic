@@ -63,8 +63,39 @@ const SPITTER = [
   '..kkkkkkkk..',
 ];
 
+const CRAB = [
+  '....kkkkkk....',
+  '..kkccccockk..',
+  '.kcccooccccok.',
+  '.kcoccccccock.',
+  'kccccoccocccck',
+  'kocccccccccock',
+  'kkkkkkkkkkkkkk',
+  '.kpppkppkpppk.',
+  'kppkckppkckppk',
+  'kpkkkkppkkkkpk',
+  '.k.kpppppppk..',
+  '..k.k.kk.k.k..',
+];
+
+/** The same crab with its shell broken open. */
+const CRACKED = [
+  '..............',
+  '....k....k....',
+  '..kkck..kckk..',
+  '.kcock..kcock.',
+  'kccock.kkccock',
+  'kkkkkkkkkkkkkk',
+  'kppppppppppppk',
+  '.kpppkppkpppk.',
+  'kppkckppkckppk',
+  'kpkkkkppkkkkpk',
+  '.k.kpppppppk..',
+  '..k.k.kk.k.k..',
+];
+
 export function makeTextures(scene: Phaser.Scene) {
-  for (const [key, rows] of Object.entries({ apprentice: APPRENTICE, gloop: GLOOP, flea: FLEA, spitter: SPITTER })) {
+  for (const [key, rows] of Object.entries({ apprentice: APPRENTICE, gloop: GLOOP, flea: FLEA, spitter: SPITTER, crab: CRAB, cracked: CRACKED })) {
     const texture = scene.textures.createCanvas(key, rows[0].length, rows.length)!;
     const context = texture.getContext();
     rows.forEach((row, y) => [...row].forEach((ch, x) => {

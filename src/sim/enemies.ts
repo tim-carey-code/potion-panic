@@ -1,20 +1,39 @@
-import { ENEMIES, FLEA, SPITTER } from '../content/enemies';
+import { ENEMIES, FLEA, LEAD, SPITTER } from '../content/enemies';
 import { FLOOR, GLOOP, PLAYER, TPS } from './constants';
 import { clampFloor, within } from './floor';
 import { speedFactor } from './status';
 import type { Enemy, GameEvent, State } from './types';
 
+/**
+ * Where the player will be in this many seconds if they keep walking, kept inside the room.
+ * Never past the monster itself, or it would turn its back on someone walking straight at it.
+ */
+function ahead(s: State, e: Enemy, seconds: number) {
+  const { x, y, vx, vy } = s.player;
+  const spot = { x: x + vx * seconds, y: y + vy * seconds };
+  clampFloor(spot, PLAYER.radius);
+  const d = Math.hypot(e.x - x, e.y - y) || 1;
+  const along = ((spot.x - x) * (e.x - x) + (spot.y - y) * (e.y - y)) / d;
+  const keep = along > d / 2 ? d / 2 / along : 1;
+  spot.x = x + (spot.x - x) * keep;
+  spot.y = y + (spot.y - y) * keep;
+  return spot;
+}
+const leads = (e: Enemy) => e.id % 2 === 1;
+
 /** Lock the line toward the player and start a warning. */
-function tell(s: State, e: Enemy, dx: number, dy: number, ticks: number) {
+function tell(s: State, e: Enemy, at: { x: number; y: number }, ticks: number, events: GameEvent[]) {
+  const dx = at.x - e.x, dy = at.y - e.y;
   const d = Math.hypot(dx, dy) || 1;
   e.act = 'tell';
   e.actUntil = s.tick + ticks;
   e.dirX = dx / d;
   e.dirY = dy / d;
+  events.push({ type: 'tell', kind: e.kind });
 }
 
 /** Returns the signed share of a normal step to take toward the player. */
-function decide(s: State, e: Enemy): number {
+function decide(s: State, e: Enemy, events: GameEvent[]): number {
   const dx = s.player.x - e.x, dy = s.player.y - e.y;
   const d = Math.hypot(dx, dy);
   if (e.kind === 'flea') {
@@ -25,7 +44,7 @@ function decide(s: State, e: Enemy): number {
       e.act = 'walk';
       e.readyAt = s.tick + FLEA.rest;
     } else if (e.act === 'walk' && s.tick >= e.readyAt && d <= FLEA.range) {
-      tell(s, e, dx, dy, FLEA.crouch);
+      tell(s, e, ahead(s, e, LEAD.flea), FLEA.crouch, events);
     }
     return e.act === 'walk' ? 1 : 0;
   }
@@ -37,7 +56,7 @@ function decide(s: State, e: Enemy): number {
         vx: (e.dirX * SPITTER.shotSpeed) / TPS, vy: (e.dirY * SPITTER.shotSpeed) / TPS,
       });
     } else if (e.act === 'walk' && s.tick >= e.readyAt) {
-      tell(s, e, dx, dy, SPITTER.tell);
+      tell(s, e, ahead(s, e, leads(e) ? LEAD.spitter : 0), SPITTER.tell, events);
       e.readyAt = s.tick + SPITTER.every;
     }
     if (e.act === 'tell') return 0;
@@ -49,7 +68,7 @@ function decide(s: State, e: Enemy): number {
 
 const committed = (e: Enemy) => e.kind === 'flea' && e.act !== 'walk';
 
-export function moveEnemies(s: State) {
+export function moveEnemies(s: State, events: GameEvent[]) {
   const p = s.player;
   for (const e of s.enemies) {
     const factor = speedFactor(s, e);
@@ -61,14 +80,17 @@ export function moveEnemies(s: State) {
       }
       continue;
     }
-    const toward = decide(s, e);
+    const toward = decide(s, e, events);
     if (e.act === 'dash') {
       const step = (FLEA.distance / FLEA.dash) * factor;
       e.x += e.dirX * step;
       e.y += e.dirY * step;
       continue;
     }
-    const dx = p.x - e.x, dy = p.y - e.y;
+    // Close in, everything goes straight for the player.
+    const far = Math.min(1, Math.hypot(p.x - e.x, p.y - e.y) / 120);
+    const goal = e.kind !== 'spitter' && leads(e) ? ahead(s, e, LEAD.walk * far) : p;
+    const dx = goal.x - e.x, dy = goal.y - e.y;
     const d = Math.hypot(dx, dy) || 1;
     const step = toward * Math.min(d, (ENEMIES[e.kind].speed * factor) / TPS);
     e.x += (dx / d) * step;

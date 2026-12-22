@@ -20,6 +20,10 @@ function hit(s: State, chain: Chain, e: Enemy, events: GameEvent[]) {
   const hits = chain.hits[e.id] ?? 0;
   chain.hits[e.id] = hits + 1;
 
+  if (e.shell) {
+    e.shell = false;
+    events.push({ type: 'crack', x: e.x, y: e.y });
+  }
   let damage = reaction.damage;
   if (reaction.id === 'flashFry' && e.burnUntil > s.tick) damage += STATUS.flashFryBurnBonus;
   const frozen = e.freezeUntil > s.tick;

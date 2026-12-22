@@ -26,3 +26,12 @@ None of these can be passed by automated tests. Tick them only after a person ha
 - [ ] Touch button transparency: vent warnings stay visible under the buttons.
 - [ ] Firefox and Safari.
 - [ ] Frame rate on a modest device.
+
+## Game loop, 2026-12-22 (details in docs/game-loop.md)
+- [ ] The run feels threatening without feeling unfair, especially the last 30 seconds.
+- [ ] Being headed off by monsters reads as clever, not as bad luck.
+- [ ] A Kiln Crab makes you want to chain it, and its cracked shell is noticed.
+- [ ] Every sound: none is annoying over a full run, and warnings can be heard in a crowd.
+- [ ] Sound works on a real iPhone, including after a phone call or switching apps.
+- [ ] The shake, flash and short freeze feel good, not nauseating.
+- [ ] After a loss, you want to press Retry.

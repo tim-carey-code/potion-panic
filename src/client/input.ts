@@ -157,6 +157,7 @@ export function createInput(stage: HTMLElement, onPause: () => void, getState: (
     if (target.closest('button')) {
       // On the results and draft cards a tap meant as a dash would press a button unread.
       // A Space still held from play must not click any menu button either.
+      if (e.code === 'Enter' && e.repeat) e.preventDefault();
       if (e.code === 'Space' && (e.repeat || target.closest('[data-guard]'))) e.preventDefault();
       return;
     }

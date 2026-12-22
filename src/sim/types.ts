@@ -34,6 +34,8 @@ export interface Player {
   hearts: number;
   invuln: number;
   dashLeft: number; dashCooldown: number;
+  /** Walking velocity in px/s, which monsters use to head the player off. */
+  vx: number; vy: number;
   dashX: number; dashY: number;
   faceX: number; faceY: number;
   cooldownA: number; cooldownB: number;
@@ -50,6 +52,8 @@ export interface Enemy {
   chillUntil: number;
   freezeUntil: number; immuneUntil: number;
   scorchAt: number;
+  /** Halves direct hits until a reaction cracks it. */
+  shell: boolean;
 }
 
 export interface Shot {
@@ -133,7 +137,9 @@ export type GameEvent =
   | { type: 'impact'; element: Element; x: number; y: number; r: number }
   | { type: 'chain'; size: number; reaction: Reaction['id'] }
   | { type: 'pop'; reaction: Reaction['id']; x: number; y: number; r: number; index: number; size: number }
-  | { type: 'kill'; x: number; y: number }
+  | { type: 'kill'; kind: EnemyKind; x: number; y: number }
+  | { type: 'crack'; x: number; y: number }
+  | { type: 'tell'; kind: EnemyKind }
   | { type: 'pickup' }
   | { type: 'draft' }
   | { type: 'hurt' }
