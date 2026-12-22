@@ -288,7 +288,7 @@ describe('round', () => {
       for (const e of s.enemies) {
         if (!before.has(e.id)) expect(Math.hypot(e.x - s.player.x, e.y - s.player.y)).toBeGreaterThanOrEqual(80);
       }
-      expect(s.enemies.length).toBeLessThanOrEqual(24);
+      expect(s.enemies.length).toBeLessThanOrEqual(34);
     }
   });
 

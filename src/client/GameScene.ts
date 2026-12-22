@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { ENEMIES, FLEA, SPITTER } from '../content/enemies';
 import { ELEMENTS, REACTIONS } from '../content/potions';
 import { sparkTarget } from '../sim/assist';
 import { BOMB_FLIGHT, CHAIN, FLOOR, PATCH, PLAYER, ROUND_TICKS, TPS } from '../sim/constants';
@@ -6,11 +7,12 @@ import { chooseCard, draftCost, rerollDraft, skipDraft } from '../sim/draft';
 import { touching } from '../sim/reactions/patches';
 import { VENTS, aimPoint, createState, makePotion, step, totalScore } from '../sim/sim';
 import type { Element, GameEvent, Patch, State } from '../sim/types';
+import { speedFactor } from '../sim/status';
 import { makeTextures } from './art';
 import { SYMBOL, cardText, recipe } from './cards';
 import { createInput } from './input';
 
-const INK = 0x201b38, PURPLE = 0x7746b8, CREAM = 0xfff0cf, LIME = 0x8ce84d, BOLT = 0xffd84a, FIRE = 0xff6942, ICE = 0x56cff5;
+const INK = 0x201b38, PURPLE = 0x7746b8, CREAM = 0xfff0cf, LIME = 0x8ce84d, BOLT = 0xffd84a, FIRE = 0xff6942, ICE = 0x56cff5, PINK = 0xff6fae;
 const COLOR: Record<Element, number> = { slime: LIME, lightning: BOLT, fire: FIRE, ice: ICE };
 /** A draft ignores presses this long, so a click meant for the fight picks nothing. */
 const CARD_DELAY_MS = 400;
@@ -26,7 +28,7 @@ export default class GameScene extends Phaser.Scene {
   private floor!: Phaser.GameObjects.Graphics;
   private top!: Phaser.GameObjects.Graphics;
   private hero!: Phaser.GameObjects.Image;
-  private gloops = new Map<number, Phaser.GameObjects.Image>();
+  private monsters = new Map<number, Phaser.GameObjects.Image>();
   private effects: { x: number; y: number; r: number; color: number; life: number }[] = [];
   private accumulator = 0;
   private paused = false;
@@ -62,8 +64,8 @@ export default class GameScene extends Phaser.Scene {
 
   restart(seed: number) {
     this.state = createState(seed);
-    for (const sprite of this.gloops.values()) sprite.destroy();
-    this.gloops.clear();
+    for (const sprite of this.monsters.values()) sprite.destroy();
+    this.monsters.clear();
     this.effects = [];
     this.accumulator = 0;
     this.paused = false;
@@ -176,7 +178,7 @@ export default class GameScene extends Phaser.Scene {
     const seconds = Math.floor(s.tick / TPS);
     this.showMenu(
       `<h1>${passed ? 'Passed' : 'Out of hearts'}</h1>
-       <p>${passed ? 'You survived three minutes.' : `A Gloop bumped you at ${seconds} s.`}</p>
+       <p>${passed ? 'You survived three minutes.' : `${s.hurtBy === 'shot' ? "A Spitter's shot" : `A ${ENEMIES[s.hurtBy ?? 'gloop'].name}`} got you at ${seconds} s.`}</p>
        <p>Longest chain: <strong id="best">${s.bestChain}</strong> · Chains: ${s.chainsTriggered}</p>
        <p>${recipe(s.flasks[0])} · ${recipe(s.flasks[1])}</p>
        <p>Kills ${s.score.kills} + chains ${s.score.chains} + hearts ${s.score.hearts} + skips ${s.score.skips} + crystals ${s.score.xp} = ${totalScore(s)}</p>
@@ -271,6 +273,17 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
+  /** The line an attack is about to take: a Flea's whole dash, or the start of a shot. */
+  private drawTell(e: State['enemies'][0]) {
+    const length = e.kind === 'flea' ? FLEA.distance * speedFactor(this.state, e) : 26;
+    for (let d = 8; d <= length; d += 7) {
+      const x = e.x + e.dirX * d, y = e.y + e.dirY * d;
+      if (x < FLOOR.x1 || x > FLOOR.x2 || y < FLOOR.y1 || y > FLOOR.y2) break;
+      // The ink edge keeps it apart from fire puddles and seams.
+      this.top.fillStyle(INK).fillRect(x - 2, y - 2, 5, 5).fillStyle(e.kind === 'flea' ? FIRE : PINK).fillRect(x - 1, y - 1, 3, 3);
+    }
+  }
+
   private render(delta: number) {
     const s = this.state;
     const p = s.player;
@@ -286,23 +299,29 @@ export default class GameScene extends Phaser.Scene {
     const alive = new Set<number>();
     for (const e of s.enemies) {
       alive.add(e.id);
-      let sprite = this.gloops.get(e.id);
+      let sprite = this.monsters.get(e.id);
       if (!sprite) {
-        sprite = this.add.image(e.x, e.y, 'gloop').setDepth(2);
-        this.gloops.set(e.id, sprite);
+        sprite = this.add.image(e.x, e.y, e.kind).setDepth(2);
+        this.monsters.set(e.id, sprite);
       }
       const squash = Math.sin((s.tick + e.id * 7) / 7) * 0.12;
       const frozen = e.freezeUntil > s.tick;
-      sprite.setPosition(Math.round(e.x), Math.round(e.y))
-        .setScale(frozen ? 1 : 1 + squash, frozen ? 1 : 1 - squash)
+      const telling = e.act === 'tell' && !frozen;
+      // A Flea flattens before its dash. A Spitter's cheeks swell before its shot.
+      const swell = telling && e.kind === 'spitter' ? 0.5 * (1 - (e.actUntil - s.tick) / SPITTER.tell) : 0;
+      const [sx, sy] = frozen ? [1, 1]
+        : telling ? (e.kind === 'flea' ? [1.25, 0.65] : [1 + swell, 1 + swell * 0.5])
+        : e.act === 'dash' ? [0.8, 1.2] : [1 + squash, 1 - squash];
+      if (telling) this.drawTell(e);
+      sprite.setPosition(Math.round(e.x), Math.round(e.y)).setScale(sx, sy)
         .setTint(frozen ? ICE : e.burnUntil > s.tick ? 0xffa080 : e.chillUntil > s.tick ? 0xc8f0ff : 0xffffff);
       if (frozen) this.top.lineStyle(1, CREAM).strokeRect(e.x - 8, e.y - 7, 16, 14);
       if (e.burnUntil > s.tick) this.top.fillStyle(FIRE).fillTriangle(e.x - 3, e.y - 6, e.x + 3, e.y - 6, e.x, e.y - 11 - (s.tick % 12 < 6 ? 2 : 0));
     }
-    for (const [id, sprite] of this.gloops) {
+    for (const [id, sprite] of this.monsters) {
       if (alive.has(id)) continue;
       sprite.destroy();
-      this.gloops.delete(id);
+      this.monsters.delete(id);
     }
 
     for (const c of s.crystals) {
@@ -353,6 +372,17 @@ export default class GameScene extends Phaser.Scene {
     for (const fx of this.effects) {
       const k = fx.life / 220;
       this.top.lineStyle(2, fx.color, k).strokeCircle(fx.x, fx.y, fx.r * (1.1 - k * 0.5));
+    }
+
+    // Dark core, cream rim, pink ticks: nothing friendly looks like this, or covers it.
+    for (const b of s.bullets) {
+      const a = s.tick / 6;
+      this.top.lineStyle(1, PINK);
+      for (let i = 0; i < 4; i++) {
+        const c = Math.cos(a + (i * Math.PI) / 2), d = Math.sin(a + (i * Math.PI) / 2);
+        this.top.lineBetween(b.x + c * 4, b.y + d * 4, b.x + c * 7, b.y + d * 7);
+      }
+      this.top.fillStyle(CREAM).fillCircle(b.x, b.y, 4).fillStyle(INK).fillCircle(b.x, b.y, 2.5);
     }
 
     const blink = p.invuln > 0 && Math.floor(p.invuln / 5) % 2 === 0;

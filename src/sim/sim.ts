@@ -1,14 +1,17 @@
+import { ENEMIES } from '../content/enemies';
 import { BOUNCE, DELIVERIES, ELEMENTS, reactionFor } from '../content/potions';
 import {
   BOLT_SPEED, BOMB_FLIGHT, CHAIN, CRYSTAL, FLOOR, GLOOP, PATCH, PLAYER, ROUND_TICKS, SCHEDULE,
   SPAWN, TPS, sec,
 } from './constants';
 import { maybeDraft } from './draft';
+import { hostileDamage, moveBullets, moveEnemies } from './enemies';
+import { clampFloor, within } from './floor';
 import { popChains, startChain } from './reactions/chains';
 import { addPatch, collectGroup, findTarget } from './reactions/patches';
 import { nextRandom } from './rng';
-import { applyElement, damageEnemy, speedFactor, tickStatuses } from './status';
-import type { Enemy, Flask, GameEvent, Input, Patch, Potion, Shot, State } from './types';
+import { applyElement, damageEnemy, tickStatuses } from './status';
+import type { Enemy, EnemyKind, Flask, GameEvent, Input, Patch, Potion, Shot, State } from './types';
 
 export function createState(seed: number): State {
   return {
@@ -32,6 +35,7 @@ export function createState(seed: number): State {
     patches: [],
     chains: [],
     hazards: [],
+    bullets: [],
     crystals: [],
     vents: [],
     spawnBudget: 0,
@@ -45,6 +49,7 @@ export function createState(seed: number): State {
     kills: 0,
     bestChain: 0,
     chainsTriggered: 0,
+    hurtBy: null,
     outcome: null,
   };
 }
@@ -65,13 +70,6 @@ export function makePotion(s: State, flask: Pick<Flask, 'element' | 'delivery'>,
   };
 }
 
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-
-function clampFloor(o: { x: number; y: number }, r: number) {
-  o.x = clamp(o.x, FLOOR.x1 + r, FLOOR.x2 - r);
-  o.y = clamp(o.y, FLOOR.y1 + r, FLOOR.y2 - r);
-}
-
 /** Where a throw at (aimX, aimY) actually lands. */
 export function aimPoint(from: { x: number; y: number }, aimX: number, aimY: number) {
   const dx = aimX - from.x;
@@ -81,8 +79,6 @@ export function aimPoint(from: { x: number; y: number }, aimX: number, aimY: num
   clampFloor(point, 0);
   return point;
 }
-
-const within = (e: { x: number; y: number }, x: number, y: number, r: number) => Math.hypot(e.x - x, e.y - y) <= r;
 
 /** One landed potion: direct hits first, then either a new patch or a reaction. */
 export function impact(s: State, potion: Potion, x: number, y: number, events: GameEvent[] = []): GameEvent[] {
@@ -238,40 +234,6 @@ function moveShots(s: State, events: GameEvent[]) {
   }
 }
 
-function moveEnemies(s: State) {
-  const p = s.player;
-  for (const e of s.enemies) {
-    const dx = p.x - e.x, dy = p.y - e.y;
-    const d = Math.hypot(dx, dy) || 1;
-    const step = Math.min(d, (GLOOP.speed * speedFactor(s, e)) / TPS);
-    e.x += (dx / d) * step;
-    e.y += (dy / d) * step;
-  }
-  for (let i = 0; i < s.enemies.length; i++) {
-    for (let j = i + 1; j < s.enemies.length; j++) {
-      const a = s.enemies[i], b = s.enemies[j];
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const d = Math.hypot(dx, dy);
-      if (d >= GLOOP.separation) continue;
-      const push = (GLOOP.separation - d) / 4;
-      const ux = d ? dx / d : 1, uy = d ? dy / d : 0;
-      a.x -= ux * push; a.y -= uy * push;
-      b.x += ux * push; b.y += uy * push;
-    }
-  }
-  for (const e of s.enemies) clampFloor(e, GLOOP.radius);
-}
-
-function contactDamage(s: State, events: GameEvent[]) {
-  const p = s.player;
-  if (p.invuln > 0 || p.dashLeft > 0) return;
-  if (!s.enemies.some((e) => within(e, p.x, p.y, PLAYER.radius + GLOOP.radius))) return;
-  p.hearts--;
-  p.invuln = PLAYER.invuln;
-  events.push({ type: 'hurt' });
-  if (p.hearts <= 0) s.outcome = 'hearts';
-}
-
 /** Crystals in reach fly to the player. */
 function moveCrystals(s: State, events: GameEvent[]) {
   const p = s.player;
@@ -304,31 +266,32 @@ function pickVent(s: State) {
   return open[Math.floor(nextRandom(s) * open.length)];
 }
 
-function warnSpawn(s: State, x: number, y: number) {
-  s.vents.push({ id: s.nextId++, x, y, ticks: SPAWN.warning });
+function warnSpawn(s: State, x: number, y: number, kind: EnemyKind) {
+  s.vents.push({ id: s.nextId++, kind, x, y, ticks: SPAWN.warning });
 }
 
-export function addEnemy(s: State, x: number, y: number, hp = GLOOP.hp): Enemy {
-  const enemy = {
-    id: s.nextId++, x, y, hp,
+export function addEnemy(s: State, x: number, y: number, hp?: number, kind: EnemyKind = 'gloop'): Enemy {
+  const enemy: Enemy = {
+    id: s.nextId++, kind, x, y, hp: hp ?? ENEMIES[kind].hp,
+    act: 'walk', actUntil: 0, dirX: 1, dirY: 0, readyAt: s.tick + TPS,
     burnUntil: 0, burnAt: 0, chillUntil: 0, freezeUntil: 0, immuneUntil: 0, scorchAt: 0,
   };
   s.enemies.push(enemy);
   return enemy;
 }
 
-/** A line of `count` Gloops at one vent, curving toward the middle of the room. */
-function warnGroup(s: State, count: number) {
+/** A line of enemies at one vent, curving toward the middle of the room. */
+function warnGroup(s: State, kinds: EnemyKind[]) {
   const vent = pickVent(s);
   if (!vent) return;
   const alongX = vent.y < 80 || vent.y > 220;
-  for (let i = 0; i < count; i++) {
-    const offset = (i - (count - 1) / 2) * 14;
+  kinds.forEach((kind, i) => {
+    const offset = (i - (kinds.length - 1) / 2) * 14;
     const bend = Math.abs(offset) * 0.3 * (vent.x < 240 || vent.y < 150 ? 1 : -1);
     const spot = alongX ? { x: vent.x + offset, y: vent.y + bend } : { x: vent.x + bend, y: vent.y + offset };
     clampFloor(spot, GLOOP.radius);
-    warnSpawn(s, spot.x, spot.y);
-  }
+    warnSpawn(s, spot.x, spot.y, kind);
+  });
 }
 
 function spawn(s: State, events: GameEvent[]) {
@@ -337,30 +300,36 @@ function spawn(s: State, events: GameEvent[]) {
     if (--vent.ticks > 0) continue;
     const spot = farEnough(s, vent) ? vent : pickVent(s);
     if (spot !== vent) {
-      if (spot) warnSpawn(s, spot.x, spot.y);
+      if (spot) warnSpawn(s, spot.x, spot.y, vent.kind);
       continue;
     }
     const minutes = Math.floor(s.tick / sec(60));
-    addEnemy(s, vent.x, vent.y, Math.round(GLOOP.hp * (1 + 0.08 * minutes)));
+    addEnemy(s, vent.x, vent.y, Math.round(ENEMIES[vent.kind].hp * (1 + 0.08 * minutes)), vent.kind);
   }
   s.vents = s.vents.filter((v) => v.ticks > 0);
 
   // Guaranteed opening sequence from the plan's "first minute".
-  if (s.tick === 1) warnGroup(s, 1);
-  if (s.tick === sec(8)) warnGroup(s, 1);
+  if (s.tick === 1) warnGroup(s, ['gloop']);
+  if (s.tick === sec(8)) warnGroup(s, ['gloop']);
   if (s.tick === sec(25)) {
-    warnGroup(s, 3);
+    warnGroup(s, ['gloop', 'gloop', 'gloop']);
     if (s.bestChain < 2) leakyPipe(s, events);
   }
   if (s.tick < sec(30)) return;
 
-  const { rate, cap } = SCHEDULE.filter((band) => s.tick >= band.from).pop()!;
-  s.spawnBudget += rate / TPS;
+  const band = SCHEDULE.filter((b) => s.tick >= b.from).pop()!;
+  s.spawnBudget += band.rate / TPS;
   if (s.spawnBudget < s.groupSize) return;
   s.spawnBudget -= s.groupSize;
   // Excess spawns are skipped, never queued.
-  const room = cap - s.enemies.length - s.vents.length;
-  if (room > 0) warnGroup(s, Math.min(s.groupSize, room));
+  const count = Math.min(s.groupSize, band.cap - s.enemies.length - s.vents.length);
+  const main: EnemyKind = nextRandom(s) < band.fleas ? 'flea' : 'gloop';
+  if (count > 0) {
+    const kinds: EnemyKind[] = Array.from({ length: count }, () => main);
+    const spitters = [...s.enemies, ...s.vents].filter((e) => e.kind === 'spitter').length;
+    if (spitters < band.spitters) kinds[0] = 'spitter';
+    warnGroup(s, kinds);
+  }
   s.groupSize = 2 + Math.floor(nextRandom(s) * 4);
 }
 
@@ -398,7 +367,8 @@ export function step(s: State, input: Input): GameEvent[] {
   moveShots(s, events); // all player damage lands before hostile contact
   tickStatuses(s, events);
   moveEnemies(s);
-  contactDamage(s, events);
+  moveBullets(s);
+  hostileDamage(s, events);
   if (s.outcome) return events;
   moveCrystals(s, events);
   spawn(s, events);

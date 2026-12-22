@@ -12,13 +12,14 @@ Task brief for milestone 1 of `Potion-Panic-Game-Plan.md`.
   draft, skip, keys 1/2/3, pointer and tap.
 - First draft: Wide Mouth, Bounce on flask B, Running Shoes. Later drafts: one socket card,
   one passive, one wildcard. Socket cards swap an element or a delivery, or add Bounce.
-- A 180 s round with the plan's spawn rates up to 3:00.
+- A 180 s round. After the first playtest ("definitely too easy", see `playtests/`), the Cork Flea
+  and Spitter came forward from milestone 2, and spawns are faster than the plan's.
 - Minimal landscape touch controls, so a real touchscreen can be tried (plan, "Milestones"):
   a move stick, one throw button per flask (A aims itself or by dragging, B picks its target with
   a white ring), Dash and Pause. An upright phone is asked to turn sideways.
 
 ## Out of scope
-Trap, Split, Lingering, the other ten passives, automatic flask B and optional desktop assist, other enemies, the boss, hearts on the floor,
+Trap, Split, Lingering, the other ten passives, automatic flask B and optional desktop assist, Kiln Crab, Mop Mimic, the boss, hearts on the floor,
 journal, sound, final art, settings, saves, a playable portrait layout.
 
 ## Acceptance checks
@@ -35,10 +36,16 @@ journal, sound, final art, settings, saves, a playable portrait layout.
 ## Decisions where the plan is silent
 - "First three upgrade cards" is read as the three-card draft, opening with the plan's three.
 - Flasks "stay different" by element. Both may use the same delivery.
-- Frozen Gloops cannot move but still hurt on contact.
+- Frozen monsters cannot move but still hurt on contact.
 - Burn ticks 4 damage once a second, three times. Reapplying restarts the three seconds.
-- Steam Pop's bullet erase does nothing until Spitters exist (milestone 2).
-- A Bolt Bounce jumps only if another Gloop is within 56 px; a Bomb Bounce always hops.
+- Steam Pop erases a Spitter's shot when the shot's centre is inside the pop's circle.
+- A Cork Flea crouches within 110 px, locks its line then, dashes 100 px in 0.35 s and rests 1.2 s.
+  The plan's 65 px dash rarely got started before the Flea died. Crowds do not push it off its line,
+  and slowing it shortens the dash. A Spitter also locks its line when its cheeks start to swell.
+  Freezing cancels either attack.
+- One Spitter at a time from 0:40, two from 1:15 and four from 2:05.
+- A Spitter group has one Spitter; the rest are Gloops or Fleas.
+- A Bolt Bounce jumps only if another monster is within 56 px; a Bomb Bounce always hops.
 
 ## Human checks
 Not passed by automation. See `playtest-checklist.md`.

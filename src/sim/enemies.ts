@@ -1,0 +1,115 @@
+import { ENEMIES, FLEA, SPITTER } from '../content/enemies';
+import { FLOOR, GLOOP, PLAYER, TPS } from './constants';
+import { clampFloor, within } from './floor';
+import { speedFactor } from './status';
+import type { Enemy, GameEvent, State } from './types';
+
+/** Lock the line toward the player and start a warning. */
+function tell(s: State, e: Enemy, dx: number, dy: number, ticks: number) {
+  const d = Math.hypot(dx, dy) || 1;
+  e.act = 'tell';
+  e.actUntil = s.tick + ticks;
+  e.dirX = dx / d;
+  e.dirY = dy / d;
+}
+
+/** Returns the signed share of a normal step to take toward the player. */
+function decide(s: State, e: Enemy): number {
+  const dx = s.player.x - e.x, dy = s.player.y - e.y;
+  const d = Math.hypot(dx, dy);
+  if (e.kind === 'flea') {
+    if (e.act === 'tell' && s.tick >= e.actUntil) {
+      e.act = 'dash';
+      e.actUntil = s.tick + FLEA.dash;
+    } else if (e.act === 'dash' && s.tick >= e.actUntil) {
+      e.act = 'walk';
+      e.readyAt = s.tick + FLEA.rest;
+    } else if (e.act === 'walk' && s.tick >= e.readyAt && d <= FLEA.range) {
+      tell(s, e, dx, dy, FLEA.crouch);
+    }
+    return e.act === 'walk' ? 1 : 0;
+  }
+  if (e.kind === 'spitter') {
+    if (e.act === 'tell' && s.tick >= e.actUntil) {
+      e.act = 'walk';
+      s.bullets.push({
+        id: s.nextId++, x: e.x, y: e.y,
+        vx: (e.dirX * SPITTER.shotSpeed) / TPS, vy: (e.dirY * SPITTER.shotSpeed) / TPS,
+      });
+    } else if (e.act === 'walk' && s.tick >= e.readyAt) {
+      tell(s, e, dx, dy, SPITTER.tell);
+      e.readyAt = s.tick + SPITTER.every;
+    }
+    if (e.act === 'tell') return 0;
+    if (d > SPITTER.hold + SPITTER.slack) return 1;
+    return d < SPITTER.hold - SPITTER.slack ? -1 : 0;
+  }
+  return 1;
+}
+
+const committed = (e: Enemy) => e.kind === 'flea' && e.act !== 'walk';
+
+export function moveEnemies(s: State) {
+  const p = s.player;
+  for (const e of s.enemies) {
+    const factor = speedFactor(s, e);
+    if (factor === 0) {
+      // Freezing interrupts whatever it was about to do.
+      if (e.act !== 'walk') {
+        e.act = 'walk';
+        e.readyAt = Math.max(e.readyAt, e.freezeUntil + FLEA.rest);
+      }
+      continue;
+    }
+    const toward = decide(s, e);
+    if (e.act === 'dash') {
+      const step = (FLEA.distance / FLEA.dash) * factor;
+      e.x += e.dirX * step;
+      e.y += e.dirY * step;
+      continue;
+    }
+    const dx = p.x - e.x, dy = p.y - e.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const step = toward * Math.min(d, (ENEMIES[e.kind].speed * factor) / TPS);
+    e.x += (dx / d) * step;
+    e.y += (dy / d) * step;
+  }
+  for (let i = 0; i < s.enemies.length; i++) {
+    for (let j = i + 1; j < s.enemies.length; j++) {
+      const a = s.enemies[i], b = s.enemies[j];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.hypot(dx, dy);
+      if (d >= GLOOP.separation) continue;
+      const push = (GLOOP.separation - d) / 4;
+      const ux = d ? dx / d : 1, uy = d ? dy / d : 0;
+      // A Flea keeps to the line it marked, whatever the crowd around it does.
+      if (!committed(a)) { a.x -= ux * push; a.y -= uy * push; }
+      if (!committed(b)) { b.x += ux * push; b.y += uy * push; }
+    }
+  }
+  for (const e of s.enemies) clampFloor(e, GLOOP.radius);
+}
+
+/** Hostile shots fly straight and vanish at the wall. They outlive their Spitter. */
+export function moveBullets(s: State) {
+  s.bullets = s.bullets.filter((b) => {
+    b.x += b.vx;
+    b.y += b.vy;
+    return b.x > FLOOR.x1 && b.x < FLOOR.x2 && b.y > FLOOR.y1 && b.y < FLOOR.y2;
+  });
+}
+
+/** One heart per hit, from a body or a shot. */
+export function hostileDamage(s: State, events: GameEvent[]) {
+  const p = s.player;
+  if (p.invuln > 0 || p.dashLeft > 0) return;
+  const shot = s.bullets.find((b) => within(b, p.x, p.y, PLAYER.radius + SPITTER.shotRadius));
+  const body = s.enemies.find((e) => within(e, p.x, p.y, PLAYER.radius + GLOOP.radius));
+  if (!shot && !body) return;
+  if (!body) s.bullets = s.bullets.filter((b) => b !== shot);
+  p.hearts--;
+  p.invuln = PLAYER.invuln;
+  s.hurtBy = body ? body.kind : 'shot';
+  events.push({ type: 'hurt' });
+  if (p.hearts <= 0) s.outcome = 'hearts';
+}

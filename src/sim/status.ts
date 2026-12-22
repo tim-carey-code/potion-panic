@@ -1,3 +1,4 @@
+import { ENEMIES } from '../content/enemies';
 import { STATUS } from '../content/potions';
 import { GLOOP, PATCH } from './constants';
 import type { Element, Enemy, GameEvent, State } from './types';
@@ -8,7 +9,7 @@ export function damageEnemy(s: State, e: Enemy, amount: number, events: GameEven
   if (e.hp > 0) return;
   s.kills++;
   s.score.kills += 10;
-  s.crystals.push({ id: s.nextId++, x: e.x, y: e.y, xp: GLOOP.xp, pulled: false });
+  s.crystals.push({ id: s.nextId++, x: e.x, y: e.y, xp: ENEMIES[e.kind].xp, pulled: false });
   events.push({ type: 'kill', x: e.x, y: e.y });
 }
 

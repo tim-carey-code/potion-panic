@@ -1,6 +1,7 @@
+import type { EnemyKind } from '../content/enemies';
 import type { Delivery, Element, Reaction } from '../content/potions';
 
-export type { Delivery, Element };
+export type { Delivery, Element, EnemyKind };
 
 export interface Input {
   moveX: number;
@@ -40,7 +41,11 @@ export interface Player {
 
 /** The *Until and *At fields are ticks; a status is on while its tick is ahead. */
 export interface Enemy {
-  id: number; x: number; y: number; hp: number;
+  id: number; kind: EnemyKind; x: number; y: number; hp: number;
+  /** What it is doing, until when, and the line it locked when the warning began. */
+  act: 'walk' | 'tell' | 'dash'; actUntil: number;
+  dirX: number; dirY: number;
+  readyAt: number;
   burnUntil: number; burnAt: number;
   chillUntil: number;
   freezeUntil: number; immuneUntil: number;
@@ -81,7 +86,9 @@ export interface Chain {
 
 export interface Hazard { id: number; x: number; y: number; r: number; expires: number }
 export interface Crystal { id: number; x: number; y: number; xp: number; pulled: boolean }
-export interface Vent { id: number; x: number; y: number; ticks: number }
+/** A hostile shot. */
+export interface Bullet { id: number; x: number; y: number; vx: number; vy: number }
+export interface Vent { id: number; kind: EnemyKind; x: number; y: number; ticks: number }
 
 export interface Draft { cards: string[] }
 
@@ -99,6 +106,7 @@ export interface State {
   patches: Patch[];
   chains: Chain[];
   hazards: Hazard[];
+  bullets: Bullet[];
   crystals: Crystal[];
   vents: Vent[];
   spawnBudget: number;
@@ -114,6 +122,8 @@ export interface State {
   kills: number;
   bestChain: number;
   chainsTriggered: number;
+  /** What landed the latest hit. */
+  hurtBy: EnemyKind | 'shot' | null;
   outcome: null | 'passed' | 'hearts';
 }
 

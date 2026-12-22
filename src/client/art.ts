@@ -35,8 +35,36 @@ const GLOOP = [
   '.kkkkkkkkkk.',
 ];
 
+const FLEA = [
+  '...kkkkkk...',
+  '..kccccckk..',
+  '..kcccccck..',
+  '..kkkkkkkk..',
+  '.kooooooook.',
+  '.kockookcok.',
+  '.kokkookkok.',
+  '.kooooooook.',
+  '..kkkkkkkk..',
+  '.kk.k..k.kk.',
+  'k..k....k..k',
+];
+
+const SPITTER = [
+  '...k....k...',
+  '..kpk..kpk..',
+  '..kppkkppk..',
+  '.kppppppppk.',
+  '.kpckppkcpk.',
+  '.kpkkppkkpk.',
+  'kpppkkkkpppk',
+  'kpppkcckpppk',
+  'kpppkkkkpppk',
+  '.kppppppppk.',
+  '..kkkkkkkk..',
+];
+
 export function makeTextures(scene: Phaser.Scene) {
-  for (const [key, rows] of Object.entries({ apprentice: APPRENTICE, gloop: GLOOP })) {
+  for (const [key, rows] of Object.entries({ apprentice: APPRENTICE, gloop: GLOOP, flea: FLEA, spitter: SPITTER })) {
     const texture = scene.textures.createCanvas(key, rows[0].length, rows.length)!;
     const context = texture.getContext();
     rows.forEach((row, y) => [...row].forEach((ch, x) => {

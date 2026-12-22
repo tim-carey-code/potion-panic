@@ -47,6 +47,9 @@ export function popChains(s: State, events: GameEvent[]) {
     for (const e of s.enemies) {
       if (e.hp > 0 && Math.hypot(e.x - pop.x, e.y - pop.y) <= reaction.radius + GLOOP.radius) hit(s, chain, e, events);
     }
+    if (reaction.id === 'steamPop') {
+      s.bullets = s.bullets.filter((b) => Math.hypot(b.x - pop.x, b.y - pop.y) > reaction.radius);
+    }
     if (reaction.id === 'hotJam') {
       s.hazards.push({ id: s.nextId++, x: pop.x, y: pop.y, r: reaction.radius, expires: s.tick + STATUS.hazard.duration });
     }
