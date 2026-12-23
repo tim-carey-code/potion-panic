@@ -10,5 +10,5 @@ export default defineConfig({
     viewport: { width: 960, height: 540 },
     launchOptions: existsSync(system) ? { executablePath: system } : {},
   },
-  webServer: { command: 'npx vite --port 5317 --strictPort', url: 'http://localhost:5317', reuseExistingServer: false },
+  webServer: { command: 'npx vite --port 5317 --strictPort', url: 'http://localhost:5317', reuseExistingServer: process.env.PW_REUSE === '1' },
 });

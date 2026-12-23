@@ -1,8 +1,8 @@
-import { ENEMIES, FLEA, LEAD, SPITTER } from '../content/enemies';
-import { FLOOR, GLOOP, PLAYER, TPS } from './constants';
+import { ENEMIES, FLEA, LEAD, MOP, SPITTER } from '../content/enemies';
+import { FLOOR, GLOOP, PLAYER, TPS, sec } from './constants';
 import { clampFloor, within } from './floor';
 import { speedFactor } from './status';
-import type { Enemy, GameEvent, State } from './types';
+import type { Enemy, GameEvent, Patch, State } from './types';
 
 /**
  * Where the player will be in this many seconds if they keep walking, kept inside the room.
@@ -31,6 +31,38 @@ function tell(s: State, e: Enemy, at: { x: number; y: number }, ticks: number, e
   e.dirY = dy / d;
   events.push({ type: 'tell', kind: e.kind });
 }
+
+function mopTarget(s: State, e: Enemy, events: GameEvent[]): Patch | PlayerTarget | null {
+  if (e.act === 'tell') {
+    const locked = s.patches.find((q) => q.id === e.patchId && q.expires > s.tick);
+    if (locked && s.tick < e.actUntil) return null;
+    e.act = 'walk';
+    delete e.patchId;
+    if (locked) {
+      s.patches = s.patches.filter((q) => q !== locked);
+      events.push({ type: 'eat', x: locked.x, y: locked.y });
+      return null;
+    }
+  }
+  let nearest: Patch | undefined;
+  let distance = Infinity;
+  for (const patch of s.patches) {
+    if (patch.expires <= s.tick) continue;
+    const d = Math.hypot(patch.x - e.x, patch.y - e.y);
+    if (d < distance || (d === distance && nearest && patch.id < nearest.id)) {
+      nearest = patch;
+      distance = d;
+    }
+  }
+  if (nearest && distance <= nearest.r + MOP.reach) {
+    e.patchId = nearest.id;
+    tell(s, e, nearest, MOP.tell, events);
+    return null;
+  }
+  return nearest ?? s.player;
+}
+
+type PlayerTarget = Pick<State['player'], 'x' | 'y'>;
 
 /** Returns the signed share of a normal step to take toward the player. */
 function decide(s: State, e: Enemy, events: GameEvent[]): number {
@@ -66,7 +98,7 @@ function decide(s: State, e: Enemy, events: GameEvent[]): number {
   return 1;
 }
 
-const committed = (e: Enemy) => e.kind === 'flea' && e.act !== 'walk';
+const committed = (e: Enemy) => (e.kind === 'flea' || e.kind === 'mop') && e.act !== 'walk';
 
 export function moveEnemies(s: State, events: GameEvent[]) {
   const p = s.player;
@@ -76,20 +108,22 @@ export function moveEnemies(s: State, events: GameEvent[]) {
       // Freezing interrupts whatever it was about to do.
       if (e.act !== 'walk') {
         e.act = 'walk';
+        delete e.patchId;
         e.readyAt = Math.max(e.readyAt, e.freezeUntil + FLEA.rest);
       }
       continue;
     }
-    const toward = decide(s, e, events);
+    const toward = e.kind === 'mop' ? 1 : decide(s, e, events);
     if (e.act === 'dash') {
       const step = (FLEA.distance / FLEA.dash) * factor;
       e.x += e.dirX * step;
       e.y += e.dirY * step;
       continue;
     }
-    // Close in, everything goes straight for the player.
     const far = Math.min(1, Math.hypot(p.x - e.x, p.y - e.y) / 120);
-    const goal = e.kind !== 'spitter' && leads(e) ? ahead(s, e, LEAD.walk * far) : p;
+    const goal = e.kind === 'mop' ? mopTarget(s, e, events)
+      : e.kind !== 'spitter' && leads(e) ? ahead(s, e, LEAD.walk * far) : p;
+    if (!goal) continue;
     const dx = goal.x - e.x, dy = goal.y - e.y;
     const d = Math.hypot(dx, dy) || 1;
     const step = toward * Math.min(d, (ENEMIES[e.kind].speed * factor) / TPS);
@@ -121,17 +155,28 @@ export function moveBullets(s: State) {
   });
 }
 
-/** One heart per hit, from a body or a shot. */
-export function hostileDamage(s: State, events: GameEvent[]) {
+/** One heart per hit, from a body, a shot, a cork, a burst or the sweep. */
+export function playerHit(s: State, events: GameEvent[], cause: State['hurtBy']) {
   const p = s.player;
-  if (p.invuln > 0 || p.dashLeft > 0) return;
-  const shot = s.bullets.find((b) => within(b, p.x, p.y, PLAYER.radius + SPITTER.shotRadius));
-  const body = s.enemies.find((e) => within(e, p.x, p.y, PLAYER.radius + GLOOP.radius));
-  if (!shot && !body) return;
-  if (!body) s.bullets = s.bullets.filter((b) => b !== shot);
+  if (p.invuln > 0 || p.dashLeft > 0 || s.outcome) return;
+  // Safety Specs spend their charge instead of a heart; a fresh one in 60 s.
+  if (s.passives.specs && p.specsReady) {
+    p.specsReady = false;
+    p.specsRefreshAt = s.tick + sec(60);
+    events.push({ type: 'block', x: p.x, y: p.y });
+    return;
+  }
   p.hearts--;
   p.invuln = PLAYER.invuln;
-  s.hurtBy = body ? body.kind : 'shot';
+  s.hurtBy = cause;
   events.push({ type: 'hurt' });
   if (p.hearts <= 0) s.outcome = 'hearts';
+}
+
+export function hostileDamage(s: State, events: GameEvent[]) {
+  const shot = s.bullets.find((b) => within(b, s.player.x, s.player.y, PLAYER.radius + SPITTER.shotRadius));
+  const body = s.enemies.find((e) => within(e, s.player.x, s.player.y, PLAYER.radius + GLOOP.radius));
+  if (!shot && !body) return;
+  if (!body) s.bullets = s.bullets.filter((b) => b !== shot);
+  playerHit(s, events, body ? body.kind : 'shot');
 }

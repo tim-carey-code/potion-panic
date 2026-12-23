@@ -52,7 +52,7 @@ test('a throw, a hit and the last call are heard, and muting silences them', asy
   await page.waitForTimeout(400);
 
   before = await sounds(page);
-  await page.evaluate(() => { const s = (window as any).game.scene.getScene('play').state; s.player.invuln = 1e9; s.draftsTaken = 9; s.bestChain = 0; s.tick = 150 * 60 - 3; });
+  await page.evaluate(() => { const s = (window as any).game.scene.getScene('play').state; s.player.invuln = 1e9; s.draftsTaken = 9; s.bestChain = 0; s.tick = 480 * 60 - 3; });
   await expect(page.locator('#last-call')).toBeVisible();
   await expect(page.locator('#hint')).toBeEmpty();
   expect(await sounds(page)).toBeGreaterThan(before);

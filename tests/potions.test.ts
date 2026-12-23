@@ -186,7 +186,7 @@ describe('timings and order', () => {
     const s = room();
     const shot = (id: number, flask: 0 | 1, element: Element, x: number) => ({
       id, flask, potion: potion(s, element, 'bomb'), x, y: 100, fromX: x, fromY: 100, toX: x, toY: 100,
-      age: sec(1), bounce: false, skip: [],
+      age: sec(1), split: false, skip: [],
     });
     s.shots.push(shot(1, 1, 'lightning', 110), shot(2, 0, 'slime', 100));
     const events = step(s, idle);
@@ -212,7 +212,7 @@ describe('deliveries, Bounce and Wide Mouth', () => {
 
   it('a Bomb Bounce hops 32 px forward once, smaller and weaker', () => {
     const s = room();
-    s.flasks[0].bounce = true;
+    s.flasks[0].modifier = 'bounce';
     fire(s, 120, 100);
     expect(s.patches.map((p) => [p.x, p.y, p.r])).toEqual([[120, 100, 20], [152, 100, 15]]);
     const e = addEnemy(s, 152, 100, 1000);
@@ -223,7 +223,7 @@ describe('deliveries, Bounce and Wide Mouth', () => {
 
   it('a Bolt Bounce jumps to a different creature within 56 px', () => {
     const s = room();
-    s.flasks[0] = { element: 'lightning', delivery: 'bolt', bounce: true };
+    s.flasks[0] = { element: 'lightning', delivery: 'bolt', modifier: 'bounce' };
     const first = addEnemy(s, 120, 100, 1000);
     const near = addEnemy(s, 120, 150, 1000);
     fire(s, 200, 100);
@@ -234,7 +234,7 @@ describe('deliveries, Bounce and Wide Mouth', () => {
 
   it('a Bolt Bounce with nothing in range just ends', () => {
     const s = room();
-    s.flasks[0] = { element: 'lightning', delivery: 'bolt', bounce: true };
+    s.flasks[0] = { element: 'lightning', delivery: 'bolt', modifier: 'bounce' };
     addEnemy(s, 120, 100, 1000);
     const far = addEnemy(s, 120, 170, 1000);
     fire(s, 200, 100);
@@ -253,7 +253,7 @@ describe('deliveries, Bounce and Wide Mouth', () => {
   it('a throw keeps the recipe it was thrown with', () => {
     const s = room();
     step(s, { ...idle, fireA: true });
-    s.flasks[0] = { element: 'fire', delivery: 'bolt', bounce: false };
+    s.flasks[0] = { element: 'fire', delivery: 'bolt', modifier: null };
     s.passives.wide = 2;
     hold(s, 30);
     expect(s.patches.map((p) => [p.element, p.r])).toEqual([['slime', 20]]);
@@ -298,7 +298,7 @@ describe('touch assist', () => {
 });
 
 describe('three-minute round', () => {
-  it('can be passed, with live caps rising to 40', () => {
+  it("can reach the bell, with live caps rising to 52", () => {
     const s = createState(5);
     let most = 0;
     for (let i = 0; i < ROUND_TICKS * 2 && !s.outcome; i++) {
@@ -307,8 +307,8 @@ describe('three-minute round', () => {
       step(s, idle);
       most = Math.max(most, s.enemies.length);
     }
-    expect(s.outcome).toBe('passed');
+    expect(s.outcome).toBe('retest');
     expect(s.tick).toBe(ROUND_TICKS);
-    expect(most).toBe(40);
+    expect(most).toBe(52);
   });
 });

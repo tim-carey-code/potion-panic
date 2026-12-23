@@ -23,6 +23,15 @@ body.touch #toast { right: auto; left: 2%; }
 #last-call { position: absolute; left: 50%; top: 17%; transform: translateX(-50%); text-align: center; font-weight: bold; font-size: 4.4cqw; color: #ff6942; text-shadow: 0.3cqw 0.3cqw 0 #201b38; pointer-events: none; white-space: nowrap; }
 #last-call[hidden] { display: none; }
 #last-call small { display: block; font-size: 2cqw; color: #fff0cf; }
+#boss { position: absolute; left: 50%; top: 25%; transform: translateX(-50%); text-align: center; font-weight: bold; font-size: 3.4cqw; color: #ffd84a; text-shadow: 0.3cqw 0.3cqw 0 #201b38; pointer-events: none; white-space: nowrap; }
+#boss[hidden] { display: none; }
+#boss small { display: block; font-size: 1.8cqw; color: #fff0cf; }
+#timer.urgent { color: #ff6942; font-weight: bold; }
+/* The seconds ticks flash in phases 2 and 3; colour only for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  #timer.urgent { animation: tick 1s steps(2, jump-none) infinite; }
+  @keyframes tick { 50% { color: #ffd84a; } }
+}
 #menu { position: absolute; inset: 0; background: #201b38e8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.9cqw; font-size: 2cqw; text-align: center; }
 #menu[hidden] { display: none; }
 #menu h1 { margin: 0; font-size: 5cqw; color: #ffd84a; }

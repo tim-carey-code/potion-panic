@@ -3,10 +3,11 @@ import type { GameEvent } from '../sim/types';
 // Every effect is synthesised here, so there are no audio files and nothing to license.
 export type Cue =
   | 'throw' | 'splash' | 'pop' | 'kill' | 'crack' | 'pickup' | 'draft' | 'pick' | 'hurt' | 'dash'
-  | 'fleaTell' | 'spitterTell' | 'lastCall' | 'passed' | 'lost';
+  | 'fleaTell' | 'spitterTell' | 'lastCall' | 'passed' | 'lost'
+  | 'bossTell' | 'valve' | 'burst' | 'sweep' | 'phase';
 
 /** Shortest gap between two of the same cue, in seconds, so a crowd does not become a buzz. */
-const GAP: Partial<Record<Cue, number>> = { splash: 0.05, pop: 0.03, kill: 0.05, crack: 0.05, pickup: 0.04, fleaTell: 0.12, spitterTell: 0.12 };
+const GAP: Partial<Record<Cue, number>> = { splash: 0.05, pop: 0.03, kill: 0.05, crack: 0.05, pickup: 0.04, fleaTell: 0.12, spitterTell: 0.12, bossTell: 0.35, valve: 0.4, sweep: 1, phase: 0.5, burst: 0.15 };
 const MUTE_KEY = 'potion-panic.muted';
 
 let noise: AudioBuffer | undefined;
@@ -71,6 +72,11 @@ export function playCue(ctx: BaseAudioContext, out: AudioNode, cue: Cue, at: num
     case 'dash': return hiss(1800 * vary, 0.16, 0.3);
     case 'fleaTell': tone('square', 700, 1400, 0.07, 0.09); return tone('square', 700, 1400, 0.07, 0.09, 0.1);
     case 'spitterTell': return tone('sawtooth', 140, 330, 0.4, 0.1);
+    case 'bossTell': tone('sawtooth', 80 * vary, 170 * vary, 0.45, 0.12); return hiss(700, 0.3, 0.1);
+    case 'valve': return hiss(2600, 0.35, 0.28);
+    case 'burst': tone('sine', 130, 45, 0.28, 0.35); return hiss(420, 0.2, 0.3);
+    case 'sweep': return tone('triangle', 55, 115, 0.85, 0.12);
+    case 'phase': return tune([392, 523], 0.16, 0.16);
     case 'lastCall': return tune([784, 622, 784, 622, 784], 0.13, 0.13);
     case 'passed': return tune([523, 659, 784, 659, 784, 1047], 0.11, 0.13);
     case 'lost': return tune([392, 330, 262, 196], 0.16, 0.13);
@@ -113,6 +119,12 @@ export function createSound() {
       if (e.type === 'patch') play('splash');
       if (e.type === 'pop') play('pop', e.index);
       if (e.type === 'tell') play(e.kind === 'flea' ? 'fleaTell' : 'spitterTell');
+      if (e.type === 'bossWarn') play('bossTell');
+      if (e.type === 'bossPhase') play('phase');
+      if (e.type === 'valve') play('valve');
+      if (e.type === 'sweepWarn') play('sweep');
+      if (e.type === 'burst') play('burst');
+      if (e.type === 'spill') play('splash');
     },
     get muted() { return muted; },
     toggle() {

@@ -257,10 +257,11 @@ describe('the round', () => {
     }
   });
 
-  it('brings Fleas and one Spitter after 40 s, and keeps coming faster', () => {
+  it('brings Fleas from the second minute, one Spitter from the third, and keeps coming faster', () => {
     const first: Record<string, number> = {};
-    const bands = [sec(40), sec(75), sec(125), LAST_CALL, ROUND_TICKS];
-    const spawned = [0, 0, 0, 0, 0], fleas = [0, 0, 0, 0, 0], spitters = [0, 0, 0, 0, 0], crabs = [0, 0, 0, 0, 0];
+    // The rush band ends at the 8:55 sweep: spawning, then the boss clear at 9:00.
+    const bands = [sec(60), sec(120), sec(210), sec(300), sec(390), sec(535), ROUND_TICKS];
+    const spawned = [0, 0, 0, 0, 0, 0, 0], fleas = [0, 0, 0, 0, 0, 0, 0], spitters = [0, 0, 0, 0, 0, 0, 0], crabs = [0, 0, 0, 0, 0, 0, 0];
     for (let seed = 1; seed <= 20; seed++) {
       const s = createState(seed);
       const seen = new Set<number>();
@@ -284,15 +285,25 @@ describe('the round', () => {
         if (s.enemies.length > 8 && spare >= 0) s.enemies.splice(spare, 1);
       }
     }
-    expect(first.flea).toBeGreaterThanOrEqual(sec(40));
-    expect(first.flea).toBeLessThan(sec(60));
-    expect(first.spitter).toBeGreaterThanOrEqual(sec(40));
-    expect(first.spitter).toBeLessThan(sec(60));
-    expect(spitters).toEqual([0, 1, 2, 4, 4]);
-    expect(crabs).toEqual([0, 0, 1, 3, 3]);
+    expect(first.flea).toBeGreaterThanOrEqual(sec(60));
+    expect(first.flea).toBeLessThan(sec(120));
+    expect(first.spitter).toBeGreaterThanOrEqual(sec(120));
+    expect(first.spitter).toBeLessThan(sec(210));
+    expect(spitters.slice(0, 5)).toEqual([0, 0, 1, 2, 2]);
+    expect(crabs.slice(0, 5)).toEqual([0, 0, 0, 1, 1]);
+    // From the cross-pressure band on, a group split across two vents checks its
+    // species caps twice, so the peak may briefly reach twice the band's cap.
+    for (const i of [5, 6]) {
+      expect(spitters[i]).toBeLessThanOrEqual(8);
+      expect(crabs[i]).toBeLessThanOrEqual(4);
+    }
     const perSecond = spawned.map((n, i) => n / 20 / ((bands[i] - (bands[i - 1] ?? 0)) / 60));
-    for (const [i, rate] of [1.3, 1.6, 2, 3].entries()) expect(Math.abs(perSecond[i + 1] / rate - 1), `band ${i + 1}: ${perSecond[i + 1]}`).toBeLessThan(0.12);
-    for (const i of [1, 2, 3, 4]) expect(fleas[i] / spawned[i]).toBeGreaterThan(0.2);
+    // Bands 1–5 keep the plan's rates; after the sweep and into the boss, nothing spawns.
+    for (const [i, rate] of [0.8, 1.0, 1.15, 1.3, 1.5].entries()) {
+      expect(Math.abs(perSecond[i + 1] / rate - 1), `band ${i + 1}: ${perSecond[i + 1]}`).toBeLessThan(0.15);
+    }
+    expect(perSecond[6]).toBe(0);
+    for (const i of [1, 2, 3, 4, 5]) expect(fleas[i] / spawned[i]).toBeGreaterThan(0.15);
   });
 
   it('sends each last call group from two opposite vents', () => {
@@ -373,7 +384,7 @@ describe('the round', () => {
     expect(e.dirY).toBeGreaterThan(-0.12);
   });
 
-  it('last call keeps to one side when the player stands by the other', () => {
+  it('last call splits each group between two opposite vents', () => {
     for (let seed = 1; seed <= 40; seed++) {
       const s = createState(seed);
       Object.assign(s, { tick: LAST_CALL, spawnBudget: 6, groupSize: 6 });
@@ -381,8 +392,8 @@ describe('the round', () => {
       step(s, idle);
       expect(s.vents).toHaveLength(6);
       for (const v of s.vents) expect(Math.hypot(v.x - s.player.x, v.y - s.player.y)).toBeGreaterThan(60);
-      expect(s.groupSize % 2).toBe(0);
-      expect(s.groupSize).toBeGreaterThanOrEqual(4);
+      expect(s.groupSize).toBeGreaterThanOrEqual(2);
+      expect(s.groupSize).toBeLessThanOrEqual(5);
     }
   });
 

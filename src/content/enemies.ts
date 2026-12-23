@@ -1,6 +1,6 @@
 import { sec } from '../sim/constants';
 
-export type EnemyKind = 'gloop' | 'flea' | 'spitter' | 'crab';
+export type EnemyKind = 'gloop' | 'flea' | 'spitter' | 'crab' | 'mop';
 
 /** Starting values from the design plan's enemy roster. */
 export const ENEMIES: Record<EnemyKind, { name: string; hp: number; speed: number; xp: number; points: number }> = {
@@ -9,7 +9,12 @@ export const ENEMIES: Record<EnemyKind, { name: string; hp: number; speed: numbe
   spitter: { name: 'Spitter', hp: 36, speed: 28, xp: 2, points: 10 },
   /** Its shell halves direct hits until any reaction cracks it for good. */
   crab: { name: 'Kiln Crab', hp: 95, speed: 21, xp: 3, points: 25 },
+  /** Steals patches: the reason to cash out a chain early. */
+  mop: { name: 'Mop Mimic', hp: 48, speed: 40, xp: 2, points: 25 },
 };
+
+/** Holds the mop up for this long before swallowing the locked patch, from this close. */
+export const MOP = { tell: sec(0.8), reach: 10 };
 
 /**
  * Crouches, then dashes along the line it marked when it crouched. The plan's 65 px dash was too
