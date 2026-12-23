@@ -1,14 +1,22 @@
-import { BOUNCE, DELIVERIES, ELEMENTS, reactionFor } from '../content/potions';
+import { ENEMIES } from '../content/enemies';
+import { PASSIVE_IDS } from '../content/passives';
+import { BOUNCE, DELIVERIES, ELEMENTS, MODIFIERS, TRAP, recipeId, reactionFor } from '../content/potions';
 import {
-  BOLT_SPEED, BOMB_FLIGHT, CHAIN, CRYSTAL, FLOOR, GLOOP, PATCH, PLAYER, ROUND_TICKS, SCHEDULE,
+  BOLT_SPEED, BOMB_FLIGHT, BOSS_AT, CHAIN, CROSS_PRESSURE_AT, CRYSTAL, FLOOR, GLOOP, LAST_CALL, OPENING, PATCH, SWEEP_AT, PLAYER, ROUND_TICKS, SCHEDULE,
   SPAWN, TPS, sec,
 } from './constants';
 import { maybeDraft } from './draft';
+import { damageBoss, spawnBoss, tickBoss } from './boss';
+import { BOSS } from './constants';
+import { hostileDamage, moveBullets, moveEnemies } from './enemies';
+import { clampFloor, within } from './floor';
+import { maxHearts } from './health';
+export { maxHearts };
 import { popChains, startChain } from './reactions/chains';
 import { addPatch, collectGroup, findTarget } from './reactions/patches';
 import { nextRandom } from './rng';
-import { applyElement, damageEnemy, speedFactor, tickStatuses } from './status';
-import type { Enemy, Flask, GameEvent, Input, Patch, Potion, Shot, State } from './types';
+import { applyElement, damageEnemy, tickStatuses } from './status';
+import type { Enemy, EnemyKind, Flask, GameEvent, Input, Patch, Potion, Shot, State, Trap } from './types';
 
 export function createState(seed: number): State {
   return {
@@ -18,21 +26,24 @@ export function createState(seed: number): State {
     tick: 0,
     nextId: 1,
     player: {
-      x: 240, y: 150, hearts: PLAYER.hearts, invuln: 0,
+      x: 240, y: 150, hearts: PLAYER.hearts, invuln: 0, vx: 0, vy: 0,
       dashLeft: 0, dashCooldown: 0, dashX: 1, dashY: 0, faceX: 1, faceY: 0,
-      cooldownA: 0, cooldownB: 0,
+      cooldownA: 0, cooldownB: 0, specsReady: true, specsRefreshAt: 0,
     },
     flasks: [
-      { element: 'slime', delivery: 'bomb', bounce: false },
-      { element: 'lightning', delivery: 'bolt', bounce: false },
+      { element: 'slime', delivery: 'bomb', modifier: null },
+      { element: 'lightning', delivery: 'bolt', modifier: null },
     ],
-    passives: { wide: 0, shoes: 0 },
+    passives: Object.fromEntries(PASSIVE_IDS.map((id) => [id, 0])) as State['passives'],
     enemies: [],
     shots: [],
     patches: [],
     chains: [],
     hazards: [],
     crystals: [],
+    hearts: [],
+    traps: [],
+    bullets: [],
     vents: [],
     spawnBudget: 0,
     groupSize: 2,
@@ -41,35 +52,46 @@ export function createState(seed: number): State {
     draftsTaken: 0,
     rerolls: 0,
     bags: { socket: [], passive: [] },
-    score: { kills: 0, chains: 0, hearts: 0, skips: 0, xp: 0 },
+    score: { kills: 0, chains: 0, hearts: 0, skips: 0, xp: 0, boss: 0, time: 0 },
     kills: 0,
+    discovered: [],
     bestChain: 0,
     chainsTriggered: 0,
+    crewCount: 0,
+    hurtBy: null,
+    boss: null,
     outcome: null,
   };
 }
 
 export const totalScore = (s: State) => Object.values(s.score).reduce((a, b) => a + b, 0);
 
-/** The recipe a flask would throw right now. Bounce children are smaller and weaker. */
-export function makePotion(s: State, flask: Pick<Flask, 'element' | 'delivery'>, child = false): Potion {
+
+interface ChildScale { scaleDamage?: number; scaleSize?: number }
+
+/**
+ * The recipe a flask would throw right now. Child options bake a smaller, weaker version into the
+ * snapshot, so later drafts never change a projectile already in flight or a trap on the floor.
+ */
+export function makePotion(
+  s: State, flask: { element: Potion['element']; delivery: Potion['delivery']; modifier?: Potion['modifier'] },
+  child: ChildScale & { isChild?: boolean } = {},
+): Potion {
   const delivery = DELIVERIES[flask.delivery];
-  const size = child ? BOUNCE.radius : 1;
+  const size = child.scaleSize ?? 1;
   const damage = ELEMENTS[flask.element].damage;
+  const lingering = flask.modifier === 'lingering';
   return {
     element: flask.element,
     delivery: flask.delivery,
+    modifier: flask.modifier ?? null,
     r: delivery.radius * (1 + 0.15 * s.passives.wide) * size,
     hit: delivery.hit * size,
-    damage: child ? Math.floor(damage * BOUNCE.damage) : damage,
+    damage: child.scaleDamage === undefined ? damage : Math.floor(damage * child.scaleDamage),
+    // Thick Syrup adds before Lingering doubles.
+    life: (PATCH.life + sec(1) * s.passives.syrup) * (lingering ? MODIFIERS.lingering.lifeMultiplier : 1),
+    child: child.isChild ?? false,
   };
-}
-
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-
-function clampFloor(o: { x: number; y: number }, r: number) {
-  o.x = clamp(o.x, FLOOR.x1 + r, FLOOR.x2 - r);
-  o.y = clamp(o.y, FLOOR.y1 + r, FLOOR.y2 - r);
 }
 
 /** Where a throw at (aimX, aimY) actually lands. */
@@ -82,22 +104,26 @@ export function aimPoint(from: { x: number; y: number }, aimX: number, aimY: num
   return point;
 }
 
-const within = (e: { x: number; y: number }, x: number, y: number, r: number) => Math.hypot(e.x - x, e.y - y) <= r;
-
 /** One landed potion: direct hits first, then either a new patch or a reaction. */
 export function impact(s: State, potion: Potion, x: number, y: number, events: GameEvent[] = []): GameEvent[] {
   const { element } = potion;
   events.push({ type: 'impact', element, x, y, r: potion.r });
+  // Heavy Glass boosts the initial direct hit only; children keep their small snapshot.
+  const glass = potion.child ? 1 : 1 + 0.2 * s.passives.glass;
   for (const e of s.enemies) {
     if (!within(e, x, y, potion.hit + GLOOP.radius)) continue;
-    damageEnemy(s, e, potion.damage, events);
+    damageEnemy(s, e, e.shell ? Math.floor((potion.damage * glass) / 2) : Math.floor(potion.damage * glass), events);
     applyElement(s, e, element);
   }
   s.enemies = s.enemies.filter((e) => e.hp > 0);
+  // The machine's broad base takes direct hits like any monster, but keeps no statuses.
+  if (s.boss && within(s.boss, x, y, potion.hit + BOSS.radius)) {
+    damageBoss(s, potion.damage * glass, events);
+  }
 
   s.patches = s.patches.filter((p) => p.expires > s.tick);
   const incoming: Patch = {
-    id: s.nextId++, element, x, y, r: potion.r, born: s.tick, expires: s.tick + PATCH.life,
+    id: s.nextId++, element, x, y, r: potion.r, born: s.tick, expires: s.tick + potion.life,
   };
   const target = findTarget(s.patches, incoming);
   if (!target) {
@@ -119,9 +145,12 @@ function movePlayer(s: State, input: Input, events: GameEvent[]) {
   const mx = len ? input.moveX / len : 0;
   const my = len ? input.moveY / len : 0;
   if (len) { p.faceX = mx; p.faceY = my; }
+  const speed = PLAYER.speed * (1 + 0.1 * s.passives.shoes);
+  p.vx = mx * speed;
+  p.vy = my * speed;
   if (input.dash && p.dashCooldown === 0 && p.dashLeft === 0) {
     p.dashLeft = PLAYER.dashTicks;
-    p.dashCooldown = PLAYER.dashCooldown;
+    p.dashCooldown = Math.max(1, PLAYER.dashCooldown - sec(0.4) * s.passives.soles);
     p.dashX = p.faceX;
     p.dashY = p.faceY;
     events.push({ type: 'dash' });
@@ -131,20 +160,19 @@ function movePlayer(s: State, input: Input, events: GameEvent[]) {
     p.x += p.dashX * step;
     p.y += p.dashY * step;
   } else {
-    const speed = PLAYER.speed * (1 + 0.1 * s.passives.shoes);
-    p.x += (mx * speed) / TPS;
-    p.y += (my * speed) / TPS;
+    p.x += p.vx / TPS;
+    p.y += p.vy / TPS;
   }
   clampFloor(p, PLAYER.radius);
 }
 
 function launch(
   s: State, flask: 0 | 1, potion: Potion, from: { x: number; y: number }, to: { x: number; y: number },
-  bounce: boolean, skip: number[] = [],
+  split: boolean, skip: number[] = [],
 ) {
   s.shots.push({
     id: s.nextId++, flask, potion, x: from.x, y: from.y, fromX: from.x, fromY: from.y,
-    toX: to.x, toY: to.y, age: 0, bounce, skip,
+    toX: to.x, toY: to.y, age: 0, split, skip,
   });
 }
 
@@ -153,9 +181,17 @@ function throwPotions(s: State, input: Input, events: GameEvent[]) {
   const throwFlask = (slot: 0 | 1) => {
     const flask = s.flasks[slot];
     const aim = slot === 1 && input.sparkAim ? input.sparkAim : { x: input.aimX, y: input.aimY };
-    launch(s, slot, makePotion(s, flask), p, aimPoint(p, aim.x, aim.y), flask.bounce);
+    const potion = makePotion(s, flask);
+    launch(s, slot, potion, p, aimPoint(p, aim.x, aim.y), flask.modifier === 'split');
     events.push({ type: 'throw', flask: slot });
-    return DELIVERIES[flask.delivery].cooldown;
+    // Journal: a recipe counts on its first actual throw this run, even on a miss.
+    const id = recipeId(potion);
+    if (!s.discovered.includes(id)) {
+      s.discovered.push(id);
+      events.push({ type: 'discover', id });
+    }
+    // Quick Cork: −10% per rank.
+    return Math.max(1, Math.round(DELIVERIES[flask.delivery].cooldown * (1 - 0.1 * s.passives.cork)));
   };
   if (input.fireA && p.cooldownA === 0) p.cooldownA = throwFlask(0);
   if (input.fireB && p.cooldownB === 0) p.cooldownB = throwFlask(1);
@@ -174,33 +210,78 @@ function sweep(ax: number, ay: number, bx: number, by: number, cx: number, cy: n
   return t >= 0 && t <= 1 ? t : undefined;
 }
 
-/** A landed throw with Bounce sends one smaller child onward. */
-function bounce(s: State, shot: Shot, x: number, y: number, hit: number[]) {
-  const child = makePotion(s, shot.potion, true);
-  // A child keeps its parent's Wide Mouth size even if a draft has changed the flask since.
-  child.r = shot.potion.r * BOUNCE.radius;
-  if (shot.potion.delivery === 'bolt') {
-    let next: Enemy | undefined;
-    for (const e of s.enemies) {
-      if (hit.includes(e.id) || !within(e, x, y, BOUNCE.jump)) continue;
-      if (!next || Math.hypot(e.x - x, e.y - y) < Math.hypot(next.x - x, next.y - y)) next = e;
-    }
-    if (next) launch(s, shot.flask, child, { x, y }, { x: next.x, y: next.y }, false, hit);
-    return;
-  }
+/** The throw's own direction: where it came from toward where it landed. */
+function throwDir(s: State, shot: Shot) {
   const dx = shot.toX - shot.fromX, dy = shot.toY - shot.fromY;
   const d = Math.hypot(dx, dy);
-  const ux = d ? dx / d : s.player.faceX, uy = d ? dy / d : s.player.faceY;
-  const to = { x: x + ux * BOUNCE.hop, y: y + uy * BOUNCE.hop };
-  clampFloor(to, 0);
-  launch(s, shot.flask, child, { x, y }, to, false);
+  return d
+    ? { dirX: dx / d, dirY: dy / d }
+    : { dirX: s.player.faceX, dirY: s.player.faceY };
+}
+
+function childPotion(parent: Potion, scaleDamage: number, scaleSize: number): Potion {
+  return {
+    ...parent,
+    r: parent.r * scaleSize,
+    hit: parent.hit * scaleSize,
+    damage: Math.floor(parent.damage * scaleDamage),
+    child: true,
+  };
+}
+
+/** A landed throw's modifier children. Children never make further children. */
+function onLanding(s: State, shot: Shot, x: number, y: number, hit: number[], events: GameEvent[]) {
+  const { potion } = shot;
+  if (potion.delivery === 'trap') {
+    placeTrap(s, shot, x, y, events);
+    return;
+  }
+  if (potion.child) return;
+
+  if (potion.modifier === 'bounce') {
+    const child = childPotion(potion, BOUNCE.damage, BOUNCE.radius);
+    if (potion.delivery === 'bolt') {
+      let next: Enemy | undefined;
+      for (const e of s.enemies) {
+        if (hit.includes(e.id) || !within(e, x, y, BOUNCE.jump)) continue;
+        if (!next || Math.hypot(e.x - x, e.y - y) < Math.hypot(next.x - x, next.y - y)) next = e;
+      }
+      if (next) launch(s, shot.flask, child, { x, y }, { x: next.x, y: next.y }, false, hit);
+      return;
+    }
+    const dir = throwDir(s, shot);
+    const to = { x: x + dir.dirX * BOUNCE.hop, y: y + dir.dirY * BOUNCE.hop };
+    clampFloor(to, 0);
+    launch(s, shot.flask, child, { x, y }, to, false);
+    return;
+  }
+
+  if (potion.modifier === 'split') {
+    const { offset, fan } = MODIFIERS.split;
+    const dir = throwDir(s, shot);
+    if (potion.delivery === 'bolt') {
+      // Two extra bolts on a ±15° fan, past whatever the parent already hit.
+      for (const side of [-1, 1]) {
+        const a = Math.atan2(dir.dirY, dir.dirX) + side * (fan * Math.PI) / 180;
+        launch(s, shot.flask, childPotion(potion, MODIFIERS.split.childDamage, MODIFIERS.split.childRadius),
+          { x, y }, { x: x + Math.cos(a) * PLAYER.reach, y: y + Math.sin(a) * PLAYER.reach }, false, hit);
+      }
+      return;
+    }
+    // Two small splashes to the left and right of the landing, across the throw.
+    for (const side of [-1, 1]) {
+      const spot = { x: x - dir.dirY * offset * side, y: y + dir.dirX * offset * side };
+      clampFloor(spot, 0);
+      impact(s, childPotion(potion, MODIFIERS.split.childDamage, MODIFIERS.split.childRadius), spot.x, spot.y, events);
+    }
+  }
 }
 
 function moveShots(s: State, events: GameEvent[]) {
   const landed: { shot: Shot; x: number; y: number }[] = [];
   for (const shot of s.shots) {
     shot.age++;
-    if (shot.potion.delivery === 'bomb') {
+    if (shot.potion.delivery !== 'bolt') {
       const t = Math.min(1, shot.age / BOMB_FLIGHT);
       shot.x = shot.fromX + (shot.toX - shot.fromX) * t;
       shot.y = shot.fromY + (shot.toY - shot.fromY) * t;
@@ -233,51 +314,100 @@ function moveShots(s: State, events: GameEvent[]) {
   landed.sort((a, b) => a.shot.flask - b.shot.flask || a.shot.id - b.shot.id);
   for (const { shot, x, y } of landed) {
     const hit = s.enemies.filter((e) => within(e, x, y, shot.potion.hit + GLOOP.radius)).map((e) => e.id);
-    impact(s, shot.potion, x, y, events);
-    if (shot.bounce) bounce(s, shot, x, y, hit);
+    if (shot.potion.delivery !== 'trap') impact(s, shot.potion, x, y, events);
+    onLanding(s, shot, x, y, hit, events);
   }
 }
 
-function moveEnemies(s: State) {
-  const p = s.player;
-  for (const e of s.enemies) {
-    const dx = p.x - e.x, dy = p.y - e.y;
-    const d = Math.hypot(dx, dy) || 1;
-    const step = Math.min(d, (GLOOP.speed * speedFactor(s, e)) / TPS);
-    e.x += (dx / d) * step;
-    e.y += (dy / d) * step;
-  }
-  for (let i = 0; i < s.enemies.length; i++) {
-    for (let j = i + 1; j < s.enemies.length; j++) {
-      const a = s.enemies[i], b = s.enemies[j];
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const d = Math.hypot(dx, dy);
-      if (d >= GLOOP.separation) continue;
-      const push = (GLOOP.separation - d) / 4;
-      const ux = d ? dx / d : 1, uy = d ? dy / d : 0;
-      a.x -= ux * push; a.y -= uy * push;
-      b.x += ux * push; b.y += uy * push;
+/** Arming and armed traps wait outside the patch system until they go off. */
+function placeTrap(s: State, shot: Shot, x: number, y: number, events: GameEvent[]) {
+  const trap: Trap = {
+    id: s.nextId++, flask: shot.flask, potion: shot.potion, x, y,
+    armedAt: s.tick + TRAP.arm, expiresAt: s.tick + TRAP.arm + TRAP.timeout,
+    ...throwDir(s, shot), replanted: false,
+  };
+  events.push({ type: 'trapArm', x, y });
+  // Four per flask; a fifth activates the oldest, wherever it is in its own arming.
+  const mine = s.traps.filter((t) => t.flask === trap.flask);
+  if (mine.length >= TRAP.cap) detonate(s, mine[0], events);
+  s.traps.push(trap);
+}
+
+/** The recipe a trap detonates with: 1.5× the thrown damage. */
+const trapBlast = (trap: Trap): Potion => ({ ...trap.potion, damage: Math.floor(trap.potion.damage * TRAP.bonus) });
+
+function detonate(s: State, trap: Trap, events: GameEvent[]) {
+  s.traps = s.traps.filter((t) => t !== trap);
+  impact(s, trapBlast(trap), trap.x, trap.y, events);
+  const { potion } = trap;
+  if (potion.modifier === 'split' && !potion.child) {
+    const { offset, childDamage, childRadius } = MODIFIERS.split;
+    // Left and right of the approach.
+    for (const side of [-1, 1]) {
+      const spot = { x: trap.x - trap.dirY * offset * side, y: trap.y + trap.dirX * offset * side };
+      clampFloor(spot, 0);
+      impact(s, childPotion(potion, childDamage, childRadius), spot.x, spot.y, events);
     }
   }
-  for (const e of s.enemies) clampFloor(e, GLOOP.radius);
+  if (potion.modifier === 'bounce' && !trap.replanted) {
+    let next: { x: number; y: number } | undefined;
+    for (const e of [...s.enemies, ...(s.boss ? [s.boss] : [])]) {
+      if (!next || Math.hypot(e.x - trap.x, e.y - trap.y) < Math.hypot(next.x - trap.x, next.y - trap.y)) next = e;
+    }
+    if (next) {
+      // Replant once toward the nearest creature, at the usual smaller, weaker repeat.
+      const dx = next.x - trap.x, dy = next.y - trap.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const spot = { x: trap.x + (dx / d) * BOUNCE.hop, y: trap.y + (dy / d) * BOUNCE.hop };
+      clampFloor(spot, 0);
+      s.traps.push({
+        id: trap.id, flask: trap.flask, potion: childPotion(potion, BOUNCE.damage, BOUNCE.radius),
+        x: spot.x, y: spot.y, armedAt: s.tick + TRAP.arm, expiresAt: s.tick + TRAP.arm + TRAP.timeout,
+        dirX: dx / d, dirY: dy / d, replanted: true,
+      });
+    }
+  }
 }
 
-function contactDamage(s: State, events: GameEvent[]) {
-  const p = s.player;
-  if (p.invuln > 0 || p.dashLeft > 0) return;
-  if (!s.enemies.some((e) => within(e, p.x, p.y, PLAYER.radius + GLOOP.radius))) return;
-  p.hearts--;
-  p.invuln = PLAYER.invuln;
-  events.push({ type: 'hurt' });
-  if (p.hearts <= 0) s.outcome = 'hearts';
+function tickTraps(s: State, events: GameEvent[]) {
+  for (const trap of [...s.traps].sort((a, b) => a.id - b.id)) {
+    if (!s.traps.includes(trap)) continue; // a capped trap may have gone off already
+    if (s.tick < trap.armedAt) continue;
+    const trigger = s.enemies.some((e) => within(e, trap.x, trap.y, TRAP.trigger + GLOOP.radius))
+      || (!!s.boss && within(s.boss, trap.x, trap.y, TRAP.trigger + BOSS.radius));
+    if (trigger || s.tick >= trap.expiresAt) detonate(s, trap, events);
+  }
 }
 
-/** Crystals in reach fly to the player. */
+/** Crystals (and dropped hearts, while hurt) in reach fly to the player. */
 function moveCrystals(s: State, events: GameEvent[]) {
   const p = s.player;
+  const reach = CRYSTAL.reach + 24 * s.passives.mitts;
+  const chase = (c: { x: number; y: number; pulled: boolean }) => {
+    const d = Math.hypot(p.x - c.x, p.y - c.y);
+    if (d <= reach || (s.tick >= SWEEP_AT && s.tick <= BOSS_AT)) c.pulled = true;
+    if (!c.pulled) return true;
+    const step = CRYSTAL.speed / TPS;
+    if (d > step + PLAYER.radius) {
+      c.x += ((p.x - c.x) / d) * step;
+      c.y += ((p.y - c.y) / d) * step;
+      return true;
+    }
+    return false;
+  };
+  // A heart heals only when hurt; at full health it waits on the floor — or, once
+  // swept (8:55), parks on the player and heals the moment they are hurt.
+  s.hearts = s.hearts.filter((h) => {
+    const flying = chase(h);
+    if (p.hearts >= maxHearts(s)) return true;
+    if (flying) return true;
+    p.hearts++;
+    events.push({ type: 'heal' });
+    return false;
+  });
   s.crystals = s.crystals.filter((c) => {
     const d = Math.hypot(p.x - c.x, p.y - c.y);
-    if (d <= CRYSTAL.reach) c.pulled = true;
+    if (d <= reach || (s.tick >= SWEEP_AT && s.tick <= BOSS_AT)) c.pulled = true;
     if (!c.pulled) return true;
     const step = CRYSTAL.speed / TPS;
     if (d > step + PLAYER.radius) {
@@ -304,63 +434,86 @@ function pickVent(s: State) {
   return open[Math.floor(nextRandom(s) * open.length)];
 }
 
-function warnSpawn(s: State, x: number, y: number) {
-  s.vents.push({ id: s.nextId++, x, y, ticks: SPAWN.warning });
+function warnSpawn(s: State, x: number, y: number, kind: EnemyKind) {
+  s.vents.push({ id: s.nextId++, kind, x, y, ticks: SPAWN.warning });
 }
 
-export function addEnemy(s: State, x: number, y: number, hp = GLOOP.hp): Enemy {
-  const enemy = {
-    id: s.nextId++, x, y, hp,
+export function addEnemy(s: State, x: number, y: number, hp?: number, kind: EnemyKind = 'gloop'): Enemy {
+  const enemy: Enemy = {
+    id: s.nextId++, kind, x, y, hp: hp ?? ENEMIES[kind].hp,
+    act: 'walk', actUntil: 0, dirX: 1, dirY: 0, readyAt: s.tick + TPS,
     burnUntil: 0, burnAt: 0, chillUntil: 0, freezeUntil: 0, immuneUntil: 0, scorchAt: 0,
+    shell: kind === 'crab',
   };
   s.enemies.push(enemy);
   return enemy;
 }
 
-/** A line of `count` Gloops at one vent, curving toward the middle of the room. */
-function warnGroup(s: State, count: number) {
-  const vent = pickVent(s);
+/** A line of enemies at one vent, curving toward the middle of the room. */
+function warnGroup(s: State, kinds: EnemyKind[], vent = pickVent(s)) {
   if (!vent) return;
   const alongX = vent.y < 80 || vent.y > 220;
-  for (let i = 0; i < count; i++) {
-    const offset = (i - (count - 1) / 2) * 14;
+  kinds.forEach((kind, i) => {
+    const offset = (i - (kinds.length - 1) / 2) * 14;
     const bend = Math.abs(offset) * 0.3 * (vent.x < 240 || vent.y < 150 ? 1 : -1);
     const spot = alongX ? { x: vent.x + offset, y: vent.y + bend } : { x: vent.x + bend, y: vent.y + offset };
     clampFloor(spot, GLOOP.radius);
-    warnSpawn(s, spot.x, spot.y);
-  }
+    if (farEnough(s, spot)) warnSpawn(s, spot.x, spot.y, kind);
+  });
 }
 
 function spawn(s: State, events: GameEvent[]) {
+  // The 8:55 sweep closes the spawn floor. Once the boss is up, its own Gloop
+  // warnings are outside this flow and keep their vents.
+  if (s.tick >= SWEEP_AT) {
+    if (!s.boss) {
+      s.vents = [];
+      s.spawnBudget = 0;
+    }
+    return;
+  }
   // Vents that are already flashing go first. Too close on entry means move or skip.
   for (const vent of s.vents) {
     if (--vent.ticks > 0) continue;
     const spot = farEnough(s, vent) ? vent : pickVent(s);
     if (spot !== vent) {
-      if (spot) warnSpawn(s, spot.x, spot.y);
+      if (spot) warnSpawn(s, spot.x, spot.y, vent.kind);
       continue;
     }
     const minutes = Math.floor(s.tick / sec(60));
-    addEnemy(s, vent.x, vent.y, Math.round(GLOOP.hp * (1 + 0.08 * minutes)));
+    addEnemy(s, vent.x, vent.y, Math.round(ENEMIES[vent.kind].hp * (1 + 0.08 * minutes)), vent.kind);
   }
   s.vents = s.vents.filter((v) => v.ticks > 0);
 
   // Guaranteed opening sequence from the plan's "first minute".
-  if (s.tick === 1) warnGroup(s, 1);
-  if (s.tick === sec(8)) warnGroup(s, 1);
-  if (s.tick === sec(25)) {
-    warnGroup(s, 3);
-    if (s.bestChain < 2) leakyPipe(s, events);
-  }
-  if (s.tick < sec(30)) return;
+  if (s.tick === 1) warnGroup(s, ['gloop']);
+  if (s.tick === sec(7)) warnGroup(s, ['gloop', 'gloop']);
+  if (s.tick === sec(16)) warnGroup(s, ['gloop', 'gloop', 'gloop']);
+  if (s.tick === OPENING && s.bestChain < 2) leakyPipe(s, events);
+  if (s.tick < OPENING) return;
 
-  const { rate, cap } = SCHEDULE.filter((band) => s.tick >= band.from).pop()!;
-  s.spawnBudget += rate / TPS;
+  const band = SCHEDULE.filter((b) => s.tick >= b.from).pop()!;
+  s.spawnBudget += band.rate / TPS;
   if (s.spawnBudget < s.groupSize) return;
   s.spawnBudget -= s.groupSize;
   // Excess spawns are skipped, never queued.
-  const room = cap - s.enemies.length - s.vents.length;
-  if (room > 0) warnGroup(s, Math.min(s.groupSize, room));
+  const count = Math.min(s.groupSize, band.cap - s.enemies.length - s.vents.length);
+  const main: EnemyKind = nextRandom(s) < band.fleas ? 'flea' : 'gloop';
+  if (count > 0) {
+    const kinds: EnemyKind[] = Array.from({ length: count }, () => main);
+    const alive = (kind: EnemyKind) => [...s.enemies, ...s.vents].filter((e) => e.kind === kind).length;
+    if (alive('spitter') < band.spitters) kinds[0] = 'spitter';
+    if (count > 1 && alive('crab') < band.crabs) kinds[count - 1] = 'crab';
+    if (alive('mop') < band.mops) kinds[count > 2 ? 1 : 0] = 'mop';
+    const vent = pickVent(s);
+    // The opposite vent, if the player is not standing next to it.
+    const cross = s.tick >= LAST_CALL || (s.tick >= CROSS_PRESSURE_AT && nextRandom(s) < 0.5);
+    const across = cross && vent ? VENTS[(VENTS.indexOf(vent) + 4) % VENTS.length] : undefined;
+    if (across && farEnough(s, across)) {
+      warnGroup(s, kinds.filter((_, i) => i % 2 === 0), vent);
+      warnGroup(s, kinds.filter((_, i) => i % 2 === 1), across);
+    } else warnGroup(s, kinds, vent);
+  }
   s.groupSize = 2 + Math.floor(nextRandom(s) * 4);
 }
 
@@ -384,26 +537,37 @@ export function step(s: State, input: Input): GameEvent[] {
   const events: GameEvent[] = [];
   if (s.outcome || s.draft) return events;
   s.tick++;
+  if (s.tick === BOSS_AT) {
+    s.enemies = [];
+    s.bullets = [];
+    s.vents = [];
+    spawnBoss(s);
+  }
   const p = s.player;
   if (p.invuln > 0) p.invuln--;
   if (p.dashLeft > 0) p.dashLeft--;
   if (p.dashCooldown > 0) p.dashCooldown--;
   if (p.cooldownA > 0) p.cooldownA--;
   if (p.cooldownB > 0) p.cooldownB--;
+  if (s.passives.specs && !p.specsReady && s.tick >= p.specsRefreshAt) p.specsReady = true;
   s.patches = s.patches.filter((q) => q.expires > s.tick);
 
   movePlayer(s, input, events);
   throwPotions(s, input, events);
   popChains(s, events);
   moveShots(s, events); // all player damage lands before hostile contact
+  tickTraps(s, events);
   tickStatuses(s, events);
-  moveEnemies(s);
-  contactDamage(s, events);
+  moveEnemies(s, events);
+  moveBullets(s);
+  tickBoss(s, events); // the machine attacks after every player damage has landed
+  hostileDamage(s, events);
   if (s.outcome) return events;
   moveCrystals(s, events);
   spawn(s, events);
   if (s.tick >= ROUND_TICKS) {
-    s.outcome = 'passed';
+    // The bell: Time's up, unless the killing hit already stamped PASSED this tick.
+    s.outcome = 'retest';
     s.score.hearts = 100 * p.hearts;
     s.score.xp = s.crystals.reduce((sum, c) => sum + c.xp, s.xp);
   } else {

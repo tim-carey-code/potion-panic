@@ -398,7 +398,7 @@ Complete the smallest playable test before producing all the content. Each miles
 |---|---|---|
 | 0 · Prove the reaction | 90-second room, one Gloop, two starting flasks, movement, dash, health, score, retry | At least 4 of 5 fresh testers deliberately repeat a three-patch chain within 90 seconds. |
 | 1 · Prove the draft | Three-minute run, add Fire and Ice, six reactions, Bomb and Bolt, first three upgrade cards | Testers can describe how a choice changed their next attack. No invalid element pair. |
-| 2 · Complete combat | Trap, all modifiers and passives, all five enemies, schedule and Bottler | Every modified recipe is reachable. Three sample builds can finish a seeded run. |
+| 2 · Complete combat | Trap, all modifiers and passives, all five enemies, schedule and Bottler. See the [implementation brief](docs/milestone-2.md). | Every modified recipe is reachable. Three sample builds can finish a seeded run. |
 | 3 · Finish presentation | Aseprite atlas, 27 effects, two music loops, HUD, touch, reduced effects and journal | Phone readability and input checks pass. Complete a full run without a mouse. |
 | 4 · Persist progress | Local snapshots, guest mode, accounts, Rails sync, migrations and recovery | All save scenarios pass, including interrupted and conflicting writes. |
 | 5 · Release candidate | Browser matrix, performance captures, balance, deployment and rollback rehearsal | No known save-loss or input-blocking issue. Publish a versioned build after release review. |

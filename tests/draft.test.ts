@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { sec } from '../src/sim/constants';
+import { PASSIVE_IDS, passiveById } from '../src/content/passives';
+import { DRAFT, sec } from '../src/sim/constants';
 import { chooseCard, draftCost, isLegal, maybeDraft, parseCard, rerollDraft, skipDraft } from '../src/sim/draft';
 import { nextRandom } from '../src/sim/rng';
 import { addEnemy, createState, step, totalScore } from '../src/sim/sim';
@@ -14,12 +15,25 @@ function open(s: State) {
 }
 
 describe('drafts', () => {
+  it('opens none once the boss takes the floor, and leaves the XP for the score', () => {
+    const s = createState(1);
+    s.xp = 999;
+    s.tick = DRAFT.lastAt + 1;
+    maybeDraft(s, []);
+    expect(s.draft).toBeNull();
+    expect(s.xp).toBe(999);
+    expect(DRAFT.lastAt).toBe(sec(540));
+    s.tick = DRAFT.lastAt;
+    maybeDraft(s, []);
+    expect(s.draft).not.toBeNull();
+  });
+
   it('opens with Wide Mouth, Bounce on B and Running Shoes, then grants one reroll', () => {
     const s = createState(1);
-    expect(open(s)).toEqual(['wide', 'bounce:1', 'shoes']);
+    expect(open(s)).toEqual(['wide', 'modifier:1:bounce', 'shoes']);
     expect(rerollDraft(s)).toBe(false);
     chooseCard(s, 1);
-    expect(s.flasks[1].bounce).toBe(true);
+    expect(s.flasks[1].modifier).toBe('bounce');
     open(s);
     expect(rerollDraft(s)).toBe(true);
     expect(rerollDraft(s)).toBe(false);
@@ -37,10 +51,10 @@ describe('drafts', () => {
         for (const id of cards) expect(isLegal(s, id), `seed ${seed} draft ${n} ${id}`).toBe(true);
         const kinds = cards.map((id) => parseCard(id).kind);
         if (n > 0) expect(kinds.some((k) => k !== 'wide' && k !== 'shoes')).toBe(true);
-        if (n > 0 && (s.passives.wide < 2 || s.passives.shoes < 2)) {
-          expect(kinds.some((k) => k === 'wide' || k === 'shoes')).toBe(true);
+        if (n > 0 && PASSIVE_IDS.some((p) => s.passives[p] < passiveById(p).ranks)) {
+          expect(kinds.some((k) => PASSIVE_IDS.includes(k as never))).toBe(true);
         }
-        if (n === 1 && !s.flasks.some((f) => f.bounce)) expect(kinds).toContain('bounce');
+        if (n === 1 && !s.flasks.some((f) => f.modifier)) expect(kinds).toContain('modifier');
         if (n === 2) {
           expect(kinds, `seed ${seed}`).toContain('element');
           if (s.flasks.every((f) => f.element === 'slime' || f.element === 'lightning')) {

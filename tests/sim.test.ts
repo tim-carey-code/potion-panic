@@ -221,7 +221,7 @@ describe('player', () => {
     addEnemy(s, s.player.x, s.player.y, 1);
     s.shots.push({
       id: 999, flask: 0, potion: goo(s), x: 40, y: 240, fromX: 40, fromY: 240, toX: 40, toY: 240,
-      age: BOMB_FLIGHT, bounce: false, skip: [],
+      age: BOMB_FLIGHT, split: false, skip: [],
     });
     step(s, idle);
     expect(s.player.hearts).toBe(PLAYER.hearts);
@@ -235,7 +235,7 @@ describe('round', () => {
     const fresh = createState(7);
     expect(fresh).toMatchObject({ tick: 0, enemies: [], patches: [], chains: [], shots: [], vents: [], outcome: null });
     expect(fresh.player.hearts).toBe(PLAYER.hearts);
-    expect(fresh.score).toEqual({ kills: 0, chains: 0, hearts: 0, skips: 0, xp: 0 });
+    expect(fresh.score).toEqual({ kills: 0, chains: 0, hearts: 0, skips: 0, xp: 0, boss: 0, time: 0 });
   });
 
   it('supplies two linked puddles at 25 s if there has been no chain', () => {
@@ -269,11 +269,11 @@ describe('round', () => {
     expect(s.patches).toHaveLength(0);
   });
 
-  it('passes at 180 s with a heart bonus', () => {
+  it("calls Time's up at 180 s with a heart bonus", () => {
     const s = createState(3);
     s.player.invuln = 1e9;
     run(s, ROUND_TICKS);
-    expect(s.outcome).toBe('passed');
+    expect(s.outcome).toBe('retest');
     expect(s.score.hearts).toBe(500);
     expect(totalScore(s)).toBeGreaterThanOrEqual(500);
   });
@@ -288,7 +288,7 @@ describe('round', () => {
       for (const e of s.enemies) {
         if (!before.has(e.id)) expect(Math.hypot(e.x - s.player.x, e.y - s.player.y)).toBeGreaterThanOrEqual(80);
       }
-      expect(s.enemies.length).toBeLessThanOrEqual(24);
+      expect(s.enemies.length).toBeLessThanOrEqual(52);
     }
   });
 
@@ -307,6 +307,31 @@ describe('round', () => {
       if (i % 617 === 0 || b.chains.length) b = JSON.parse(JSON.stringify(b));
     }
     expect(a.chainsTriggered).toBeGreaterThan(0);
+    expect(b).toEqual(a);
+  });
+
+  it('replays identically through a trap waiting to arm and a boss phase change', () => {
+    const input = (i: number): Input => ({
+      ...idle, moveX: Math.sin(i / 60), moveY: Math.cos(i / 45), fireA: true, fireB: true,
+      aimX: 240 + 60 * Math.sin(i / 30), aimY: 132 + 20 * Math.cos(i / 30),
+    });
+    const a = createState(7);
+    a.player.invuln = 1e9;
+    a.flasks[0] = { element: 'slime', delivery: 'trap', modifier: null };
+    let b = JSON.parse(JSON.stringify(a));
+    let snapTaken = false, sawPhase = false;
+    for (let i = 0; i < sec(650) && !(snapTaken && sawPhase); i++) {
+      for (const st of [a, b]) {
+        if (st.draft) skipDraft(st);
+        step(st, input(i));
+      }
+      // Snapshot a trap that has landed but not armed yet, like a save mid-arming.
+      if (!snapTaken && a.traps.some((t) => t.armedAt > a.tick)) { b = JSON.parse(JSON.stringify(a)); snapTaken = true; }
+      if (a.boss && a.boss.phase >= 2) sawPhase = true;
+      if (i % 400 === 0) b = JSON.parse(JSON.stringify(b));
+    }
+    expect(snapTaken).toBe(true); // a trap really did sit waiting to arm mid-run
+    expect(sawPhase).toBe(true); // the fight crossed a phase threshold
     expect(b).toEqual(a);
   });
 });

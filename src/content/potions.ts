@@ -1,4 +1,4 @@
-// Element, delivery and reaction tables from the design plan. IDs are stable.
+// Element, delivery, modifier and reaction tables from the design plan. IDs are stable.
 const sec = (s: number) => Math.round(s * 60);
 
 export const ELEMENTS = {
@@ -15,8 +15,37 @@ export const DELIVERIES = {
   bomb: { name: 'Bomb', cooldown: sec(0.45), hit: 20, radius: 20 },
   /** Flies fast and bursts on the first creature or different patch. */
   bolt: { name: 'Bolt', cooldown: sec(0.32), hit: 9, radius: 12 },
+  /** Lands at the reticle, arms, then goes off under a creature or on timeout. */
+  trap: { name: 'Trap', cooldown: sec(0.75), hit: 26, radius: 26 },
 };
 export type Delivery = keyof typeof DELIVERIES;
+
+/** One flask has one modifier socket. It starts empty. */
+export const MODIFIERS = {
+  /** Two small splashes beside the landing, or two extra bolts on a fan. */
+  split: { name: 'Split', childDamage: 0.4, childRadius: 0.6, offset: 24, fan: 15 },
+  /** Hops onward after landing. Children never bounce or split. */
+  bounce: { name: 'Bounce', damage: 0.6, radius: 0.75, hop: 32, jump: 56 },
+  /** Double patch lifetime; on a trap, after it detonates. */
+  lingering: { name: 'Lingering', lifeMultiplier: 2 },
+};
+export type Modifier = keyof typeof MODIFIERS;
+export const MODIFIER_IDS = Object.keys(MODIFIERS) as Modifier[];
+
+/** Kept as its own named export because the flight numbers are used on their own. */
+export const BOUNCE = MODIFIERS.bounce;
+
+/** Trap behaviour. Traps wait outside the patch system until they detonate. */
+export const TRAP = {
+  arm: sec(0.25),
+  /** A creature this close, or this much time, sets it off. */
+  trigger: 18,
+  timeout: sec(3),
+  /** Four per flask; placing a fifth activates the oldest. */
+  cap: 4,
+  /** Detonations hit 1.5× harder than the thrown recipe. */
+  bonus: 1.5,
+};
 
 export interface Reaction {
   id: 'conductor' | 'hotJam' | 'coldSnap' | 'steamPop' | 'flashFry' | 'shatter';
@@ -51,4 +80,6 @@ export const STATUS = {
   shatterFrozenBonus: 20,
 };
 
-export const BOUNCE = { damage: 0.6, radius: 0.75, hop: 32, jump: 56 };
+/** Stable journal ID: `slime.bomb.lingering`; plain recipes end in `plain`. */
+export const recipeId = (p: { element: Element; delivery: Delivery; modifier: Modifier | null }) =>
+  `${p.element}.${p.delivery}.${p.modifier ?? 'plain'}`;

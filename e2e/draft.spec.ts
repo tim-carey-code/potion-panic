@@ -68,7 +68,7 @@ test('Escape keeps the draft open, and keys 2 and 3 pick their cards', async ({ 
   await page.waitForTimeout(450);
   await page.keyboard.press('2');
   await expect(page.locator('#menu')).toBeHidden();
-  expect((await state(page)).flasks[1].bounce).toBe(true);
+  expect((await state(page)).flasks[1].modifier).toBe('bounce');
 
   await change(page, 's.xp = 18;');
   await expect(page.locator('.card')).toHaveCount(3);
@@ -90,7 +90,7 @@ test('a card click in the first moment is ignored, then a later click picks', as
   await page.waitForTimeout(450);
   await bounce.click();
   await expect(page.locator('#menu')).toBeHidden();
-  expect((await state(page)).flasks[1].bounce).toBe(true);
+  expect((await state(page)).flasks[1].modifier).toBe('bounce');
   await expect(page.locator('#flaskB')).toContainText('Lightning Bolt + Bounce');
 
   // The second draft has a reroll and a skip.
@@ -111,15 +111,15 @@ test('other elements draw, react by name, and the round ends as Passed', async (
   page.on('pageerror', (e) => errors.push(e.message));
   await start(page);
   await change(page, `s.player.invuln = 1e9; s.draftsTaken = 9;
-    s.flasks[0] = { element: 'slime', delivery: 'bomb', bounce: false };
-    s.flasks[1] = { element: 'fire', delivery: 'bolt', bounce: false };`);
+    s.flasks[0] = { element: 'slime', delivery: 'bomb', modifier: null };
+    s.flasks[1] = { element: 'fire', delivery: 'bolt', modifier: null };`);
   for (const x of [274, 306, 338]) {
     await move(page, x, 150);
     await page.mouse.down();
     await page.mouse.up();
     await ticks(page, 30);
   }
-  await change(page, `s.flasks[0] = { element: 'ice', delivery: 'bomb', bounce: false };`);
+  await change(page, `s.flasks[0] = { element: 'ice', delivery: 'bomb', modifier: null };`);
   await move(page, 180, 200);
   await page.mouse.down();
   await page.mouse.up();
@@ -129,9 +129,9 @@ test('other elements draw, react by name, and the round ends as Passed', async (
   await expect(page.locator('#chain')).toHaveText('3× HOT JAM!');
   await page.screenshot({ path: 'test-results/7-hot-jam.png' });
 
-  await change(page, 's.tick = 180 * 60 - 5;');
-  await expect(page.getByRole('heading', { name: 'Passed' })).toBeVisible();
-  await expect(page.locator('#menu')).toContainText('three minutes');
+  await change(page, 's.tick = 600 * 60 - 5;');
+  await expect(page.getByRole('heading', { name: "Time's up" })).toBeVisible();
+  await expect(page.locator('#menu')).toContainText('ten-minute bell');
   await page.screenshot({ path: 'test-results/8-passed.png' });
   expect(errors).toEqual([]);
 });

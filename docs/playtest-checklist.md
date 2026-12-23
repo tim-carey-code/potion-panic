@@ -9,10 +9,11 @@ None of these can be passed by automated tests. Tick them only after a person ha
 - [ ] Choosing a card visibly changes the next fight.
 - [ ] Each of the six reactions can be told apart without reading the label.
 - [ ] Draft cards are understood without asking which element pairs with which.
-- [ ] Difficulty: a new player is threatened but can reach 3:00. A scripted bot that circles the
-      room finishes with all five hearts, so it may be too easy.
-- [ ] Pacing: the scripted bot saw three drafts per run (45 s, about 1:30, about 2:30). Is that
-      enough for a three-minute round?
+- [ ] Difficulty: a new player is threatened but can reach 3:00. Tim, 2026-12-21: failed at c420a99,
+      "definitely too easy". Changed since; needs a new try.
+- [ ] A Cork Flea's dash and a Spitter's shot can be seen coming and dodged, on a phone too.
+- [ ] Hostile shots stand out from puddles and friendly throws.
+- [ ] Pacing: is the number and timing of drafts right for a three-minute round?
 - [ ] Real phone, landscape (`npm run dev -- --host`, then open the printed address): move, throw
       and Spark; all three right-hand buttons are comfortable for one thumb. Tim, 2026-12-21,
       iPhone 14 Pro: failed at c420a99 (did not fit, awkward). Changed since; needs a new try.
@@ -25,3 +26,12 @@ None of these can be passed by automated tests. Tick them only after a person ha
 - [ ] Touch button transparency: vent warnings stay visible under the buttons.
 - [ ] Firefox and Safari.
 - [ ] Frame rate on a modest device.
+
+## Game loop, 2026-12-22 (details in docs/game-loop.md)
+- [ ] The run feels threatening without feeling unfair, especially the last 30 seconds.
+- [ ] Being headed off by monsters reads as clever, not as bad luck.
+- [ ] A Kiln Crab makes you want to chain it, and its cracked shell is noticed.
+- [ ] Every sound: none is annoying over a full run, and warnings can be heard in a crowd.
+- [ ] Sound works on a real iPhone, including after a phone call or switching apps.
+- [ ] The shake, flash and short freeze feel good, not nauseating.
+- [ ] After a loss, you want to press Retry.

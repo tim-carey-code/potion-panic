@@ -1,5 +1,7 @@
+import { ENEMIES } from '../content/enemies';
 import { STATUS } from '../content/potions';
-import { GLOOP, PATCH } from './constants';
+import { GLOOP, HEART, PATCH } from './constants';
+import { maxHearts } from './health';
 import type { Element, Enemy, GameEvent, State } from './types';
 
 export function damageEnemy(s: State, e: Enemy, amount: number, events: GameEvent[]) {
@@ -7,9 +9,14 @@ export function damageEnemy(s: State, e: Enemy, amount: number, events: GameEven
   e.hp -= amount;
   if (e.hp > 0) return;
   s.kills++;
-  s.score.kills += 10;
-  s.crystals.push({ id: s.nextId++, x: e.x, y: e.y, xp: GLOOP.xp, pulled: false });
-  events.push({ type: 'kill', x: e.x, y: e.y });
+  s.score.kills += ENEMIES[e.kind].points;
+  s.crystals.push({ id: s.nextId++, x: e.x, y: e.y, xp: ENEMIES[e.kind].xp, pulled: false });
+  // Every 45th regular kill drops a heart while hurt; at most two wait on the floor.
+  if (s.kills % HEART.every === 0 && s.player.hearts < maxHearts(s) && s.hearts.length < HEART.maxFloor) {
+    s.hearts.push({ id: s.nextId++, x: e.x, y: e.y, pulled: false });
+    events.push({ type: 'heartDrop', x: e.x, y: e.y });
+  }
+  events.push({ type: 'kill', kind: e.kind, x: e.x, y: e.y });
 }
 
 /** Freeze unless the creature only just thawed. */
